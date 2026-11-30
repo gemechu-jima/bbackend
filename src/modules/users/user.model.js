@@ -38,6 +38,14 @@ const User = sequelize.define('User', {
     type: DataTypes.STRING(255),
     allowNull: true,
   },
+  lastLoginAt: {
+    type: DataTypes.DATE,
+    allowNull: true,
+  },
+  lastActiveAt: {
+    type: DataTypes.DATE,
+    allowNull: true,
+  },
 }, {
   tableName: 'users',
   timestamps: true,
