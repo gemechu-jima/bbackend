@@ -157,20 +157,23 @@ const user = await User.create({
   }
 
 async getAllUsers() {
-    return await User.findAll({
-      attributes: [
-        'id',
-        'firstName',
-        'lastName',
-        'phoneNumber',
-        'role',
-        'isActivated',
-        'activationCode',
-        'createdAt',
-      ],
-      order: [['createdAt', 'DESC']],
-    });
-  }
+  return await User.findAll({
+    attributes: [
+      'id',
+      'firstName',
+      'lastName',
+      'phoneNumber',
+      'role',
+      'isActivated',
+      'activationCode',
+      'lastLoginAt',
+      'lastActiveAt',
+      'createdAt',
+      'updatedAt',
+    ],
+    order: [['createdAt', 'DESC']],
+  });
+}
   async updateActivation(userId, isActivated) {
   const user = await User.findByPk(userId);
   if (!user) {
