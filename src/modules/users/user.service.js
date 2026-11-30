@@ -54,6 +54,8 @@ class UserService {
           phoneNumber: cleanPhone,
           role: 'ADMIN',
           isActivated: true,
+          lastLoginAt: now,
+        lastActiveAt: now,
         });
       } else {
         const error = new Error('Account not found. Please register first.');
@@ -84,7 +86,12 @@ class UserService {
         };
         throw error;
       }
-      await user.update({ isActivated: true });
+      await user.update({
+      isActivated: true,
+      activationCode: null,
+      lastLoginAt: now,
+      lastActiveAt: now,
+    });
     }
     const now = new Date();
     await user.update({

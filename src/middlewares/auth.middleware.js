@@ -1,6 +1,27 @@
 const jwt = require('jsonwebtoken');
 const User = require('../modules/users/user.model');
 
+const JWT_SECRET =
+  process.env.JWT_SECRET || 'super_secret_bingo_jwt_key_2026_change_in_production';
+
+const lastActiveWriteCache = new Map(); // userId -> timestamp (ms)
+const THROTTLE_MS = 60_000; // 60 seconds
+
+function recordUserActivity(decoded) {
+  if (!decoded?.id) return;
+
+  const nowMs = Date.now();
+  const prevWriteMs = lastActiveWriteCache.get(decoded.id) || 0;
+
+  if (nowMs - prevWriteMs > THROTTLE_MS) {
+    lastActiveWriteCache.set(decoded.id, nowMs);
+    User.update(
+      { lastActiveAt: new Date(nowMs) },
+      { where: { id: decoded.id }, silent: true }
+    ).catch(() => {});
+  }
+}
+
 function authenticate(req, res, next) {
   const authHeader = req.headers.authorization;
   if (!authHeader || !authHeader.startsWith('Bearer ')) {
@@ -9,21 +30,9 @@ function authenticate(req, res, next) {
 
   const token = authHeader.split(' ')[1];
   try {
-    const decoded = jwt.verify(token, process.env.JWT_SECRET || 'super_secret_bingo_jwt_key_2026_change_in_production');
+    const decoded = jwt.verify(token, JWT_SECRET);
     req.user = decoded;
-        // Right after attaching req.user from the verified JWT:
-    const nowMs = Date.now();
-    const lastActiveMs = req.user.lastActiveAt
-      ? new Date(req.user.lastActiveAt).getTime()
-      : 0;
-
-    // Throttle writes to at most once every 60 seconds per user
-    if (nowMs - lastActiveMs > 60_000) {
-      User.update(
-        { lastActiveAt: new Date(nowMs) },
-        { where: { id: req.user.id }, silent: true }
-      ).catch(() => {});
-    }
+    recordUserActivity(decoded);
     next();
   } catch (err) {
     return res.status(401).json({ message: 'Token is invalid or expired' });
@@ -38,23 +47,11 @@ function optionalAuthenticate(req, res, next) {
 
   const token = authHeader.split(' ')[1];
   try {
-    const decoded = jwt.verify(token, process.env.JWT_SECRET || 'super_secret_bingo_jwt_key_2026_change_in_production');
+    const decoded = jwt.verify(token, JWT_SECRET);
     req.user = decoded;
-        // Right after attaching req.user from the verified JWT:
-    const nowMs = Date.now();
-    const lastActiveMs = req.user.lastActiveAt
-      ? new Date(req.user.lastActiveAt).getTime()
-      : 0;
-
-    // Throttle writes to at most once every 60 seconds per user
-    if (nowMs - lastActiveMs > 60_000) {
-      User.update(
-        { lastActiveAt: new Date(nowMs) },
-        { where: { id: req.user.id }, silent: true }
-      ).catch(() => {});
-    }
+    recordUserActivity(decoded);
   } catch (err) {
-    // Ignore invalid/expired in optional mode
+    // Ignore invalid/expired token in optional mode
   }
   next();
 }
