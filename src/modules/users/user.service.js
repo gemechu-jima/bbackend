@@ -86,6 +86,11 @@ class UserService {
       }
       await user.update({ isActivated: true });
     }
+    const now = new Date();
+    await user.update({
+      lastLoginAt: now,
+      lastActiveAt: now,
+    });
 
    return this.formatUserResponse(user);
   }
