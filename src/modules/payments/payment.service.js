@@ -166,14 +166,13 @@ class PaymentService {
     });
 
     try {
-      const notificationService = require('../notifications/notification.service');
-      await notificationService.createNotification({
-        userId: targetUserId,
-        title: 'Payment Submitted',
-        message: `Your payment proof for number #${gameNumber.number} has been submitted and is under admin review.`,
-        type: 'PAYMENT',
-        metadata: { numberId: targetNumberId, gameId: targetGameId, proofId: createdProof.id },
-      });
+   const notificationService = require('../notifications/notification.service');
+    await notificationService.notifyAdmins({
+      title: 'Payment Proof Submitted',
+      message: `Payment of ${proof.amount} ETB (${proof.provider}) submitted for verification.`,
+      type: 'PAYMENT',
+      metadata: { paymentId: proof.id, reservationId: proof.reservationId },
+    });
     } catch (e) {
       console.error('Error creating payment notification:', e.message);
     }
@@ -187,7 +186,6 @@ class PaymentService {
   async submitPayment(data) {
     const { numbers, reservationId, numberId } = data;
     const targetId = numberId || reservationId || (Array.isArray(numbers) ? numbers[0] : null);
-
     return await this.uploadProof({
       ...data,
       numberId: targetId,
