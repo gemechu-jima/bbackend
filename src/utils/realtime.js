@@ -1,4 +1,8 @@
 const { WebSocketServer, WebSocket } = require('ws');
+const jwt = require('jsonwebtoken');
+
+const JWT_SECRET =
+  process.env.JWT_SECRET || 'super_secret_bingo_jwt_key_2026_change_in_production';
 
 let wss = null;
 
@@ -10,8 +14,21 @@ function initRealtime(httpServer) {
 
   wss = new WebSocketServer({ server: httpServer, path: '/ws' });
 
-  wss.on('connection', (ws) => {
+  wss.on('connection', (ws, req) => {
     ws.isAlive = true;
+
+    // Authenticate socket via ?token=<JWT>
+    try {
+      const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
+      const token = url.searchParams.get('token');
+      if (token) {
+        const decoded = jwt.verify(token, JWT_SECRET);
+        ws.userId = Number(decoded.id);
+        ws.role = decoded.role;
+      }
+    } catch {
+      // Unauthenticated sockets still receive public number updates
+    }
 
     ws.on('pong', () => {
       ws.isAlive = true;
@@ -57,6 +74,23 @@ function broadcast(event, data) {
   });
 }
 
+// Send a targeted event to a specific user (all their open browser tabs / mobile devices)
+function sendToUser(userId, event, data) {
+  if (!wss || !userId) return;
+  const targetId = Number(userId);
+  const payload = JSON.stringify({
+    event,
+    data,
+    timestamp: Date.now(),
+  });
+
+  wss.clients.forEach((client) => {
+    if (client.readyState === WebSocket.OPEN && client.userId === targetId) {
+      client.send(payload);
+    }
+  });
+}
+
 function broadcastNumberUpdate({ gameId, numberId, number = null, status }) {
   broadcast('NUMBER_UPDATED', {
     gameId: Number(gameId),
@@ -75,6 +109,7 @@ function broadcastNumbersRefresh(gameId = null) {
 module.exports = {
   initRealtime,
   broadcast,
+  sendToUser,
   broadcastNumberUpdate,
   broadcastNumbersRefresh,
 };
