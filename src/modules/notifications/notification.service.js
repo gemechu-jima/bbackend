@@ -4,23 +4,53 @@ const Game = require('../games/game.model');
 const User = require('../users/user.model');
 const GameNumber = require('../numbers/number.model');
 const { Op } = require('sequelize');
-
+const { sendToUser } = require('../../utils/realtime');
 class NotificationService {
-  async createNotification({ userId, title, message, type = 'SYSTEM', metadata = null }) {
-    if (!userId || !title || !message) return null;
-    return await Notification.create({
-      userId: Number(userId),
+
+// Helper: save in DB + push over Socket.io
+async createNotification({ userId, title, message, type = 'SYSTEM', metadata = null }) {
+  if (!userId || !title || !message) return null;
+  const saved = await Notification.create({
+    userId: Number(userId),
+    title,
+    message,
+    type,
+    metadata,
+    isRead: false,
+  });
+
+  sendToUser(userId, 'NOTIFICATION_NEW', saved);
+  return saved;
+}
+
+// NEW Helper: notify all ADMIN accounts when a player reserves or submits payment
+async notifyAdmins({ title, message, type = 'SYSTEM', metadata = null }) {
+  const admins = await User.findAll({
+    where: { role: 'ADMIN' },
+    attributes: ['id'],
+  });
+  if (!admins.length) return [];
+
+  const created = await Notification.bulkCreate(
+    admins.map((a) => ({
+      userId: a.id,
       title,
       message,
       type,
       metadata,
       isRead: false,
-    });
+    })),
+    { returning: true }
+  );
+
+  for (const item of created) {
+    sendToUser(item.userId, 'NOTIFICATION_NEW', item);
   }
+  return created;
+}
 
   async getForUser(userId) {
     const uid = Number(userId);
-
     // Sync any winning draw results for this user that might not be in notifications yet
     try {
       await this.syncWinNotificationsForUser(uid);
@@ -35,6 +65,7 @@ class NotificationService {
     });
   }
 
+  
   async syncWinNotificationsForUser(userId) {
     // Find all completed draws
     const completedDraws = await Draw.findAll({
