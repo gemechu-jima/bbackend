@@ -173,6 +173,13 @@ class DrawService {
           });
         }
       }
+
+    await notificationService.sendAnnouncement({
+      title: '🎉 Lucky Draw Winner Announced!',
+      message: `The draw for "${gameTitle}" is complete. Check the winning numbers now!`,
+      audience: 'GAME',
+      gameId: gameId,
+    });
     } catch (notifErr) {
       console.error('Error sending win notifications:', notifErr.message);
     }

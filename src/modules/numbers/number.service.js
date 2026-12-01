@@ -118,7 +118,13 @@ class NumberService {
       await gameNumber.save({ transaction: t });
 
       await t.commit();
-
+      const notificationService = require('../notifications/notification.service');
+        await notificationService.notifyAdmins({
+          title: 'Number Reserved',
+          message: `Player #${userId} reserved number #${gameNumber.number}.`,
+          type: 'RESERVATION',
+          metadata: { gameId: gameNumber.gameId, numberId: gameNumber.id, userId },
+        });
       return formatNumberItem(gameNumber, game.title);
     } catch (err) {
       await t.rollback();
