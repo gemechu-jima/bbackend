@@ -92,20 +92,16 @@ async notifyAdmins({ title, message, type = 'SYSTEM', metadata = null }) {
           }
         }
 
-        if (isUserWinner) {
-          // Check if notification already exists for this draw and place
-          const existing = await Notification.findOne({
-            where: {
-              userId,
-              type: 'WIN',
-              metadata: {
-                drawId: draw.id,
-                place: winner.place,
-              },
-            },
-          });
+           if (isUserWinner) {
+             // Check if notification already exists for this draw and place
+             const existingNotifications = await Notification.findAll({
+               where: { userId, type: 'WIN' },
+             });
+             const existing = existingNotifications.find(
+               (n) => n.metadata?.drawId === draw.id && n.metadata?.place === winner.place
+             );
 
-          if (!existing) {
+             if (!existing) {
             const game = await Game.findByPk(draw.gameId);
             const gameTitle = game ? game.title : `Game #${draw.gameId}`;
             const tierName = winner.tierName || (winner.place === 1 ? '1st Place' : `${winner.place}th Place`);
@@ -189,9 +185,12 @@ async notifyAdmins({ title, message, type = 'SYSTEM', metadata = null }) {
       isRead: false,
     }));
 
-    if (notifications.length > 0) {
-      await Notification.bulkCreate(notifications);
-    }
+     if (notifications.length > 0) {
+       await Notification.bulkCreate(notifications);
+       for (const n of notifications) {
+         sendToUser(n.userId, 'NOTIFICATION_NEW', n);
+       }
+     }
 
     return { sentCount: notifications.length };
   }
