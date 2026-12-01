@@ -4,32 +4,77 @@ const { GameNumber } = require('../modules');
 const sequelize = require('../config/database');
 const Game = require('../modules/games/game.model');
 const Draw = require('../modules/draws/draw.model');
-const Payment = require('../modules/payments/payment.model');
+const PaymentProof = require('../modules/payments/payment.model');
 const { broadcastNumbersRefresh } = require('../utils/realtime');
+
 function startExpiryCron() {
   console.log('⏱️ Reservation expiry worker started (monitoring every 30s)...');
 
   cron.schedule('*/30 * * * * *', async () => {
     try {
       const now = new Date();
+
+      // 1. Find all numbers with a PENDING or APPROVED payment proof so they never expire
+      const activeProofs = await PaymentProof.findAll({
+        where: {
+          status: {
+            [Op.in]: ['UNDER_REVIEW', 'VERIFIED'],
+          },
+        },
+        attributes: ['id', 'gameId', 'numberId', 'numberIds', 'userId', 'status'],
+      });
+
+      const protectedNumberIds = new Set();
+      for (const p of activeProofs) {
+        if (Array.isArray(p.numberIds)) {
+          p.numberIds.forEach((id) => id && protectedNumberIds.add(Number(id)));
+        }
+        if (p.gameNumberId) protectedNumberIds.add(Number(p.gameNumberId));
+        if (p.numberId) protectedNumberIds.add(Number(p.numberId));
+      }
+
+      const protectedIdsArray = Array.from(protectedNumberIds);
+
+      // 2. Freeze expiresAt on any RESERVED number that already has a submitted proof
+      if (protectedIdsArray.length > 0) {
+        await GameNumber.update(
+          { expiresAt: null },
+          {
+            where: {
+              id: { [Op.in]: protectedIdsArray },
+              status: 'RESERVED',
+              expiresAt: { [Op.ne]: null },
+            },
+          }
+        );
+      }
+
+      // 3. Only expire RESERVED numbers that do NOT have a submitted proof
+      const whereClause = {
+        status: 'RESERVED',
+        expiresAt: {
+          [Op.ne]: null,
+          [Op.lte]: now,
+        },
+      };
+
+      if (protectedIdsArray.length > 0) {
+        whereClause.id = { [Op.notIn]: protectedIdsArray };
+      }
+
       const [releasedCount] = await GameNumber.update(
         {
           status: 'AVAILABLE',
           userId: null,
           expiresAt: null,
         },
-        {
-          where: {
-            status: 'RESERVED',
-            expiresAt: {
-              [Op.lte]: now,
-            },
-          },
-        }
+        { where: whereClause }
       );
 
       if (releasedCount > 0) {
-        console.log(`⏳ Auto-expired ${releasedCount} reservation(s). Released numbers back to AVAILABLE.`);
+        console.log(
+          `⏳ Auto-expired ${releasedCount} reservation(s). Released numbers back to AVAILABLE.`
+        );
         broadcastNumbersRefresh();
       }
     } catch (err) {
@@ -80,7 +125,7 @@ async function cleanupOldCompletedGames() {
   await sequelize.transaction(async (t) => {
     // Delete child records first to satisfy PostgreSQL foreign key constraints
     await Draw.destroy({ where: { gameId: { [Op.in]: gameIds } }, transaction: t });
-    await Payment.destroy({ where: { gameId: { [Op.in]: gameIds } }, transaction: t });
+    await PaymentProof.destroy({ where: { gameId: { [Op.in]: gameIds } }, transaction: t });
     await GameNumber.destroy({ where: { gameId: { [Op.in]: gameIds } }, transaction: t });
     await Game.destroy({ where: { id: { [Op.in]: gameIds } }, transaction: t });
   });

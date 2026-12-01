@@ -1,143 +1,162 @@
 const jwt = require('jsonwebtoken');
 const User = require('./user.model');
+const crypto = require('crypto');
+const { UniqueConstraintError } = require('sequelize');
+const { normalizePhone } = require('../../utils/phone');
+const JWT_SECRET = process.env.JWT_SECRET;
+if (!JWT_SECRET || JWT_SECRET.length < 32) {
+  throw new Error('JWT_SECRET is missing or too short (use at least 32 random characters)');
+}
+
+function httpError(status, message, data) {
+  const e = new Error(message);
+  e.status = status;
+  if (data) e.data = data;
+  return e;
+}
+
+function safeEqual(a, b) {
+  const x = Buffer.from(String(a));
+  const y = Buffer.from(String(b));
+  return x.length === y.length && crypto.timingSafeEqual(x, y);
+}
+
 const {sendAfroSMS}= require("../../utils/smsService")
 class UserService {
   generateToken(user) {
-    return jwt.sign(
-      {
-        id: user.id,
-        phoneNumber: user.phoneNumber,
-        role: user.role,
-      },
-      process.env.JWT_SECRET || 'super_secret_bingo_jwt_key_2026_change_in_production',
-      { expiresIn: process.env.JWT_EXPIRES_IN || '7d' }
-    );
-  }
-  async generateUniqueActivationCode() {
-    let code;
-    let exists = true;
-
-    while (exists) {
-      code = Math.floor(100000 + Math.random() * 900000).toString();
-      const existingUser = await User.findOne({ where: { activationCode: code } });
-      if (!existingUser) exists = false;
-    }
-
-    return code;
-  }
-  formatUserResponse(user) {
-  const fullName = `${user.firstName || ''} ${user.lastName || ''}`.trim() || user.phoneNumber;
-  return {
-    token: this.generateToken(user),
-    user: {
-      id: String(user.id),
-      name: fullName,
-      phone: user.phoneNumber,
-      role: user.role,
-    },
-    success: true,
-  };
+  return jwt.sign(
+    { id: user.id, role: user.role },
+    JWT_SECRET,
+    { algorithm: 'HS256', expiresIn: process.env.JWT_EXPIRES_IN || '1d' }
+  );
 }
-  async login(phoneNumber, activationCode) {
-    const cleanPhone = phoneNumber.trim();
-    const cleanCode = activationCode ? String(activationCode).trim() : '';
-    console.log(cleanCode)
-    let user = await User.findOne({ where: { phoneNumber: cleanPhone } });
 
- if (!user) {
-      const userCount = await User.count();
-      // Bootstrap initial Admin ONLY when the users table is completely empty
-      if (userCount === 0) {
-        user = await User.create({
-          firstName: 'Admin',
-          lastName: 'User',
-          phoneNumber: cleanPhone,
-          role: 'ADMIN',
-          isActivated: true,
-          lastLoginAt: now,
-        lastActiveAt: now,
-        });
-      } else {
-        const error = new Error('Account not found. Please register first.');
-        error.status = 404;
-        throw error;
-      }
-    }
-     // FIRST-TIME LOGIN: Account is not activated yet
-    if (!user.isActivated) {
-      // Step A: User hasn't entered the code yet -> tell frontend to show Activation Code input
-      if (!cleanCode) {
-        const error = new Error('Please enter the activation code provided by Admin.');
-        error.status = 403;
-        error.data = {
-          requiresActivation: true,
-          phone: user.phoneNumber,
-        };
-        throw error;
-      }
-
-      // Step B: User entered a wrong code
-      if (user.activationCode !== cleanCode) {
-        const error = new Error('Invalid activation code. Please check with Admin.');
-        error.status = 400;
-        error.data = {
-          requiresActivation: true,
-          phone: user.phoneNumber,
-        };
-        throw error;
-      }
-      await user.update({
-      isActivated: true,
-      activationCode: null,
-      lastLoginAt: now,
-      lastActiveAt: now,
-    });
-    }
-    const now = new Date();
-    await user.update({
-      lastLoginAt: now,
-      lastActiveAt: now,
-    });
-
-   return this.formatUserResponse(user);
+async generateUniqueActivationCode() {
+  for (let attempt = 0; attempt < 10; attempt++) {
+    const code = crypto.randomInt(100000, 1000000).toString(); // 6 digits, secure
+    const taken = await User.findOne({ where: { activationCode: code }, attributes: ['id'] });
+    if (!taken) return code;
   }
+  throw new Error('Could not generate a unique activation code. Please try again.');
+}
 
-  async register({ firstName, lastName, phoneNumber }) {
-    const cleanPhone = phoneNumber.trim();
-    const existing = await User.findOne({ where: { phoneNumber: cleanPhone } });
-
-    if (existing) {
-      const error = new Error('Phone number already registered. Please log in.');
-      error.status = 409;
-      throw error;
-    }
-
-    const code = await this.generateUniqueActivationCode();
-
-const user = await User.create({
-      firstName: firstName.trim(),
-      lastName: lastName ? lastName.trim() : '',
-      phoneNumber: cleanPhone,
-      role: 'PLAYER',
-      isActivated: false,
-      activationCode: code,
-    });
-
-    const token = this.generateToken(user);
-    const fullName = `${user.firstName} ${user.lastName || ''}`.trim();
-
+formatUserResponse(user) {           // <-- inside the class
+    const fullName = `${user.firstName || ''} ${user.lastName || ''}`.trim() || user.phoneNumber;
     return {
-      token,
+      token: this.generateToken(user),
       user: {
         id: String(user.id),
         name: fullName,
         phone: user.phoneNumber,
         role: user.role,
       },
-      message: 'Registration successful. Please get your activation code from Admin to log in.',
       success: true,
     };
   }
+
+ async login(phoneNumber, activationCode) {
+  const phone = normalizePhone(phoneNumber);
+  if (!phone) throw httpError(400, 'Please enter a valid phone number.');
+  const code = activationCode ? String(activationCode).trim() : '';
+
+  const user = await User.findOne({ where: { phoneNumber: phone } });
+  if (!user) throw httpError(404, 'Phone number is not registered. Please register first.');
+  if (user.status === 'BLOCKED') throw httpError(403, 'This account is blocked. Please contact Admin.');
+
+  const now = new Date();
+
+  if (!user.isActivated) {
+    const info = { requiresActivation: true, phone: user.phoneNumber };
+
+    // Step A: no code yet -> frontend shows the activation code input
+    if (!code) {
+      throw httpError(403, 'Please enter the activation code provided by Admin.', info);
+    }
+    // Step B: wrong code
+    if (!user.activationCode || !safeEqual(user.activationCode, code)) {
+      throw httpError(400, 'Invalid activation code. Please check with Admin.', info);
+    }
+    // Step C: correct code -> activate (single update)
+    await user.update({
+      isActivated: true,
+      activationCode: null,
+      lastLoginAt: now,
+      lastActiveAt: now,
+    });
+  } else {
+    await user.update({ lastLoginAt: now, lastActiveAt: now });
+  }
+
+  return this.formatUserResponse(user);
+}
+async register({ firstName, lastName, phoneNumber }) {
+  const phone = normalizePhone(phoneNumber);
+  if (!phone) throw httpError(400, 'Please enter a valid phone number.');
+
+  const first = firstName ? String(firstName).trim() : '';
+  if (!first) throw httpError(400, 'First name is required.');
+  const last = lastName ? String(lastName).trim() : '';
+
+  const existing = await User.findOne({ where: { phoneNumber: phone } });
+  if (existing) throw httpError(409, 'Phone number already registered. Please log in.');
+
+  try {
+    // Admin bootstrap: ONLY the phone in ADMIN_PHONE, and ONLY if no admin exists yet
+    const adminPhone = normalizePhone(process.env.ADMIN_PHONE);
+    const adminCount = await User.count({ where: { role: 'ADMIN' } });
+
+    if (adminPhone && phone === adminPhone && adminCount === 0) {
+      const now = new Date();
+      const admin = await User.create({
+        firstName: first,
+        lastName: last,
+        phoneNumber: phone,
+        role: 'ADMIN',
+        isActivated: true,
+        lastLoginAt: now,
+        lastActiveAt: now,
+      });
+      return {
+        success: true,
+        message: 'Admin account created. You can log in now.',
+        user: {
+          id: String(admin.id),
+          name: `${admin.firstName} ${admin.lastName || ''}`.trim(),
+          phone: admin.phoneNumber,
+          role: admin.role,
+        },
+      };
+    }
+
+    // Normal player
+    const code = await this.generateUniqueActivationCode();
+    const user = await User.create({
+      firstName: first,
+      lastName: last,
+      phoneNumber: phone,
+      role: 'PLAYER',
+      isActivated: false,
+      activationCode: code,
+    });
+
+    // NO token here: the player must activate through login first
+    return {
+      success: true,
+      message: 'Registration successful. Please get your activation code from Admin to log in.',
+      user: {
+        id: String(user.id),
+        name: `${user.firstName} ${user.lastName || ''}`.trim(),
+        phone: user.phoneNumber,
+        role: user.role,
+      },
+    };
+  } catch (err) {
+    if (err instanceof UniqueConstraintError) {
+      throw httpError(409, 'Phone number already registered. Please log in.');
+    }
+    throw err;
+  }
+}
 
   async getProfile(userId) {
     const user = await User.findByPk(userId, {

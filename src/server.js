@@ -33,11 +33,13 @@ app.use(express.urlencoded({ extended: true }));
 // Serve uploaded payment screenshots statically
 app.use('/uploads', express.static(path.join(__dirname, '../uploads')));
 // Health check
+let dbReady = false;
+
 app.get('/health', (req, res) => {
-  res.json({
-    status: 'ok',
+  res.status(dbReady ? 200 : 503).json({
+    status: dbReady ? 'ok' : 'starting',
     timestamp: new Date().toISOString(),
-    dialect: sequelize.getDialect ? sequelize.getDialect() : (process.env.DB_DIALECT || 'mysql'),
+    dialect: sequelize.getDialect(),
   });
 });
 
@@ -77,45 +79,39 @@ app.use((err, req, res, next) => {
 
 // Start Server & Sync Database
 async function startServer() {
-  const currentDialect = sequelize.getDialect ? sequelize.getDialect() : (process.env.DB_DIALECT || 'mysql');
-  try {
-    console.log(`🔌 Connecting to ${currentDialect} database...`);
-    await sequelize.authenticate();
-    console.log(`✅ Database connection established successfully (${currentDialect}).`);
+  const httpServer = http.createServer(app);
 
-    // Sync models with database
-    await sequelize.sync({ alter: false });
+  httpServer.on('error', (err) => {
+    if (err.code === 'EADDRINUSE') {
+      console.error(`❌ Port ${PORT} is already in use. Stop the other process or change PORT.`);
+    } else {
+      console.error('❌ Server error:', err);
+    }
+    process.exit(1);
+  });
+
+  httpServer.listen(PORT, HOST, () => {
+    console.log(`🚀 Server listening on http://localhost:${PORT} (database connecting...)`);
+  });
+
+  try {
+    await sequelize.authenticate();
+    console.log('✅ Database connected.');
+
+    // alter is opt-in: only when DB_SYNC_ALTER=true in your local .env
+    await sequelize.sync({ alter: process.env.DB_SYNC_ALTER === 'true' });
     console.log('✅ Sequelize models synchronized.');
 
-    // Start background reservation expiration monitor
+    initRealtime(httpServer);
     startExpiryCron();
     startKeepAlive();
 
-    const httpServer = http.createServer(app);
-    initRealtime(httpServer);
-
-    httpServer.listen(PORT, HOST, () => {
-      console.log(`🚀 Bingo Backend Server running on:`);
-      console.log(`   - Local:   http://localhost:${PORT}`);
-      console.log(`   - Network: http://${HOST}:${PORT}`);
-      console.log(`📡 Modular API available at:`);
-      console.log(`   - Local:   http://localhost:${PORT}/api/`);
-      console.log(`   - Network: http://10.34.30.153:${PORT}/api/`);
-    });
+    dbReady = true;
+    console.log('✅ Server is ready.');
   } catch (err) {
-    console.error('❌ Unable to connect to the database:', err.message);
-    console.log(`\n💡 Note: Check your database configuration for dialect [${currentDialect}] in .env`);
-    console.log(`   Host: ${process.env.DB_HOST || 'localhost'}`);
-    console.log(`   Port: ${process.env.DB_PORT || (process.env.DB_DIALECT === 'postgres' ? '5432' : '3306')}`);
-    console.log(`   Database: ${process.env.DB_NAME || 'bingo_db'}`);
-    console.log(`   User: ${process.env.DB_USER || 'root'}\n`);
-    console.error('❌ Unable to connect to the database:', err.parent?.code || err.original?.code || err.name);
-    console.error('🔍 Full details:', err.parent || err.original || err);
-
-    // Allow server to run for static/health check inspection
-    app.listen(PORT, HOST, () => {
-      console.log(`⚠️ Server running on http://0.0.0.0:${PORT} (Database connection pending)`);
-    });
+    console.error('❌ Startup failed:', err.parent?.code || err.original?.code || err.name);
+    console.error('🔍 Details:', err.parent || err.original || err);
+    // /health stays 503 so you can see the server is up but the database is not
   }
 }
 

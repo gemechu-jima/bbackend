@@ -1,18 +1,38 @@
 const paymentService = require('./payment.service');
 
+function parseNumberArray(raw) {
+  if (Array.isArray(raw)) return raw;
+  if (typeof raw === 'string' && raw.trim()) {
+    try {
+      const parsed = JSON.parse(raw);
+      return Array.isArray(parsed) ? parsed : [raw];
+    } catch {
+      return raw.split(',').map((v) => v.trim());
+    }
+  }
+  return [];
+}
+
 class PaymentController {
   async checkReference(req, res, next) {
     try {
-      const reference = req.query.reference || req.query.transactionReference || req.body?.reference;
+      const reference =
+        req.query.reference ||
+        req.query.transactionReference ||
+        req.body?.reference;
+      const provider =
+        req.query.provider ||
+        req.query.paymentMethod ||
+        req.body?.provider;
       const reservationId = req.query.reservationId || req.query.numberId;
       const gameId = req.query.gameId;
       const userId = req.user ? req.user.id : (req.query.userId || req.body?.userId);
 
       const result = await paymentService.checkReference({
         reference,
+        provider,
         userId,
         gameId,
-        reservationId,
         numberId: reservationId,
       });
 
@@ -24,26 +44,40 @@ class PaymentController {
 
   async uploadProof(req, res, next) {
     try {
-      const reservationId = Number(
+      const singleId = Number(
         req.params.numberId ||
-        req.params.reservationId ||
-        req.body.numberId ||
-        req.body.reservationId
+          req.params.reservationId ||
+          req.body.numberId ||
+          req.body.reservationId
       );
-      if (!reservationId) {
-        return res.status(400).json({ message: 'Reservation/number ID is required' });
+      const numberIds = [
+        ...parseNumberArray(req.body.numberIds),
+        ...parseNumberArray(req.body.numbers),
+      ];
+
+      if (!singleId && numberIds.length === 0) {
+        return res.status(400).json({ message: 'At least one number ID is required' });
       }
 
-      const { provider, paymentMethod, transactionReference, referenceNumber, proofUrl, amount } = req.body;
+      const {
+        provider,
+        paymentMethod,
+        transactionReference,
+        referenceNumber,
+        proofUrl,
+        screenshotUrl,
+        imageUrl,
+        amount,
+      } = req.body;
       const userId = req.user ? req.user.id : req.body.userId;
 
       const paymentProof = await paymentService.uploadProof({
-        reservationId,
-        numberId: reservationId,
+        numberId: singleId || undefined,
+        numberIds,
         userId,
         provider: provider || paymentMethod,
         transactionReference: transactionReference || referenceNumber,
-        proofUrl,
+        proofUrl: proofUrl || screenshotUrl || imageUrl,
         file: req.file,
         amount,
       });
@@ -66,13 +100,17 @@ class PaymentController {
         req.body.screenshotUrl ||
         req.body.proofUrl ||
         req.body.imageUrl ||
-        (req.file ? `/uploads/${req.file.filename}` : null);
+        null;
 
       const userId = req.user ? req.user.id : req.body.userId;
+      const numberIds = [
+        ...parseNumberArray(req.body.numberIds),
+        ...parseNumberArray(req.body.numbers),
+      ];
 
       const paymentProof = await paymentService.uploadProof({
-        reservationId: req.body.reservationId || req.body.numberId,
         numberId: req.body.numberId || req.body.reservationId,
+        numberIds,
         userId,
         provider: req.body.provider || req.body.paymentMethod,
         transactionReference: req.body.transactionReference || req.body.referenceNumber,

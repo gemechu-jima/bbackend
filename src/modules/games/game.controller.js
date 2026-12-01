@@ -28,7 +28,15 @@ class GameController {
       next(err);
     }
   }
-
+ async updateGame(req, res, next) {
+  try {
+    const updated = await gameService.updateGame(req.params.id, req.body);
+    return res.status(200).json(updated);
+  } catch (err) {
+    if (err.status) return res.status(err.status).json({ message: err.message });
+    next(err);
+  }
+}
   async activate(req, res, next) {
     try {
       const game = await gameService.activate(req.params.id);
@@ -79,15 +87,7 @@ class GameController {
       next(err);
     } 
   }
-  async updateGame(req, res, next) {
-  try {
-    const updated = await gameService.updateGame(req.params.id, req.body);
-    return res.status(200).json(updated);
-  } catch (err) {
-    if (err.status) return res.status(err.status).json({ message: err.message });
-    next(err);
-  }
-}
+ 
 
 async deleteGame(req, res, next) {
   try {

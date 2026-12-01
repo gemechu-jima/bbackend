@@ -3,14 +3,27 @@ const Draw = require('./draw.model');
 const Game = require('../games/game.model');
 const User = require('../users/user.model');
 const GameNumber = require('../numbers/number.model');
-const { sequelize } = require('../../config/database');
-// Add at the top of src/modules/draws/draw.service.js:
 const Notification = require('../notifications/notification.model');
-// Cryptographically secure Fisher-Yates shuffle
-function shuffle(array) {
-  const arr = [...array];
+const { sequelize } = require('../../config/database');
+
+/**
+ * Deterministic Fisher-Yates shuffle seeded with HMAC-SHA256(seed, context)
+ * so anyone can reproduce and verify the exact draw order after seedRevealed is published.
+ */
+function seededShuffle(items, seed, context) {
+  const arr = [...items];
+  let counter = 0;
+
+  const nextUint32 = () => {
+    const hmac = crypto
+      .createHmac('sha256', String(seed))
+      .update(`${context}:${counter++}`)
+      .digest();
+    return hmac.readUInt32BE(0);
+  };
+
   for (let i = arr.length - 1; i > 0; i--) {
-    const j = crypto.randomInt(0, i + 1);
+    const j = nextUint32() % (i + 1);
     [arr[i], arr[j]] = [arr[j], arr[i]];
   }
   return arr;
@@ -24,7 +37,12 @@ class DrawService {
     let committedData;
 
     try {
-      const game = await Game.findByPk(numericGameId, { transaction: t });
+      // Load withSeed scope so server can read drawSeed for provably-fair shuffle
+      const game = await Game.scope('withSeed').findByPk(numericGameId, {
+        transaction: t,
+        lock: t.LOCK.UPDATE,
+      });
+
       if (!game) {
         const error = new Error('Game not found');
         error.status = 404;
@@ -37,51 +55,52 @@ class DrawService {
         throw error;
       }
 
-      const existingDraw = await Draw.findOne({
-        where: { gameId: numericGameId },
+      const existingCompletedDraw = await Draw.findOne({
+        where: { gameId: numericGameId, status: 'COMPLETED' },
         transaction: t,
       });
-      if (existingDraw) {
-        const error = new Error('This game has already been drawn. Official results are already saved.');
+      if (existingCompletedDraw) {
+        const error = new Error('This game already has a completed draw.');
         error.status = 409;
         throw error;
       }
-
-      const totalCount = await GameNumber.count({
-        where: { gameId: numericGameId },
-        transaction: t,
-      });
 
       const confirmedNumbers = await GameNumber.findAll({
         where: { gameId: numericGameId, status: 'CONFIRMED' },
         include: [
           { model: User, as: 'user', attributes: ['id', 'firstName', 'lastName', 'phoneNumber'] },
         ],
+        order: [['number', 'ASC']],
         transaction: t,
       });
 
-      if (confirmedNumbers.length === 0) {
-        const error = new Error('Cannot draw: there are no confirmed numbers for this game.');
-        error.status = 400;
-        throw error;
-      }
+      const confirmedCount = confirmedNumbers.length;
+      const minRequired = Number(game.minConfirmedToDraw) || 1;
 
-      // If you strictly require ALL numbers to be sold before drawing, keep this check with a clear message:
-      if (totalCount > 0 && confirmedNumbers.length !== totalCount) {
+      if (confirmedCount < minRequired) {
         const error = new Error(
-          `Cannot draw yet: only ${confirmedNumbers.length} of ${totalCount} numbers are confirmed.`
+          `Cannot draw yet: ${confirmedCount} confirmed number(s), minimum ${minRequired} required.`
         );
         error.status = 400;
         throw error;
       }
 
-      const ticketPrice = Number(game.numberPrice);
-      const totalPrizePool = confirmedNumbers.length * ticketPrice;
+      // Ensure drawSeed and seedHash exist (fallback if created before provably-fair upgrade)
+      const drawSeed = game.drawSeed || crypto.randomBytes(32).toString('hex');
+      const seedHash =
+        game.seedHash || crypto.createHash('sha256').update(drawSeed).digest('hex');
+
+      // Financial snapshot: totalSales -> commissionAmount -> prizePool
+      const ticketPrice = Number(game.numberPrice) || 0;
+      const commissionPercent = Number(game.commissionPercent) || 0;
+      const totalSales = Number((confirmedCount * ticketPrice).toFixed(2));
+      const commissionAmount = Number(((totalSales * commissionPercent) / 100).toFixed(2));
+      const prizePool = Number((totalSales - commissionAmount).toFixed(2));
 
       const rawShares =
         typeof game.prizeDistribution === 'string'
           ? JSON.parse(game.prizeDistribution)
-          : game.prizeDistribution || { first: 60, second: 20, third: 10, fourth: 0, system: 10 };
+          : game.prizeDistribution || { first: 50, second: 30, third: 20 };
 
       const prizeTiers = [];
       if (Number(rawShares.first) > 0) prizeTiers.push({ place: 1, name: '1st Place', pct: Number(rawShares.first) });
@@ -91,33 +110,51 @@ class DrawService {
 
       if (prizeTiers.length === 0) {
         prizeTiers.push(
-          { place: 1, name: '1st Place', pct: 60 },
-          { place: 2, name: '2nd Place', pct: 20 },
-          { place: 3, name: '3rd Place', pct: 10 }
+          { place: 1, name: '1st Place', pct: 50 },
+          { place: 2, name: '2nd Place', pct: 30 },
+          { place: 3, name: '3rd Place', pct: 20 }
         );
       }
 
-      const shuffled = shuffle(confirmedNumbers);
-      const winnersCount = Math.min(shuffled.length, prizeTiers.length);
+      // Deterministic shuffle using drawSeed + canonical list of confirmed numbers
+      const canonicalContext = `game:${numericGameId}:numbers:${confirmedNumbers
+        .map((n) => n.number)
+        .join(',')}`;
+      const shuffled = seededShuffle(confirmedNumbers, drawSeed, canonicalContext);
+
+      const onePrizePerPlayer = Boolean(game.onePrizePerPlayer);
+      const winningUserIds = new Set();
       const winners = [];
 
-      for (let i = 0; i < winnersCount; i++) {
-        const tier = prizeTiers[i];
-        const winnerNum = shuffled[i];
-        const prizeAmount = Math.round(totalPrizePool * (tier.pct / 100));
+      for (const tier of prizeTiers) {
+        const candidate = shuffled.find((item) => {
+          if (winners.some((w) => w.numberId === item.id)) return false;
+          if (onePrizePerPlayer && item.userId && winningUserIds.has(Number(item.userId))) {
+            return false;
+          }
+          return true;
+        });
 
-        const displayName = winnerNum.user
-          ? `${winnerNum.user.firstName || ''} ${winnerNum.user.lastName ? winnerNum.user.lastName.charAt(0) + '.' : ''}`.trim()
-          : `Player #${winnerNum.userId}`;
+        if (!candidate) break;
+
+        if (candidate.userId) {
+          winningUserIds.add(Number(candidate.userId));
+        }
+
+        const prizeAmount = Number(((prizePool * tier.pct) / 100).toFixed(2));
+        const displayName = candidate.user
+          ? `${candidate.user.firstName || ''} ${
+              candidate.user.lastName ? candidate.user.lastName.charAt(0) + '.' : ''
+            }`.trim()
+          : `Player #${candidate.userId}`;
 
         winners.push({
           place: tier.place,
           tierName: tier.name,
           pct: tier.pct,
-          reservationId: winnerNum.id,
-          numberId: winnerNum.id,
-          number: winnerNum.number,
-          userId: winnerNum.userId,
+          numberId: candidate.id,
+          number: candidate.number,
+          userId: candidate.userId,
           displayName,
           prizeAmount,
         });
@@ -128,12 +165,24 @@ class DrawService {
           gameId: numericGameId,
           status: 'COMPLETED',
           winners,
+          confirmedCount,
+          totalSales,
+          commissionAmount,
+          prizePool,
+          seedHash,
+          seedRevealed: drawSeed,
           drawnBy: adminId,
         },
         { transaction: t }
       );
 
+      const now = new Date();
       game.status = 'COMPLETED';
+      if (!game.salesClosedAt) {
+        game.salesClosedAt = now;
+      }
+      game.seedHash = seedHash;
+      game.drawSeed = drawSeed;
       await game.save({ transaction: t });
 
       await t.commit();
@@ -144,7 +193,13 @@ class DrawService {
         gameTitle: game.title,
         status: draw.status,
         winners,
-        createdAt: draw.createdAt ? new Date(draw.createdAt).toISOString() : new Date().toISOString(),
+        confirmedCount,
+        totalSales,
+        commissionAmount,
+        prizePool,
+        seedHash,
+        seedRevealed: drawSeed,
+        createdAt: draw.createdAt ? new Date(draw.createdAt).toISOString() : now.toISOString(),
       };
     } catch (err) {
       if (!t.finished) {
@@ -161,7 +216,7 @@ class DrawService {
           await notificationService.createNotification({
             userId: w.userId,
             title: `🎉 Congratulations! You Won ${w.tierName || `#${w.place}`}!`,
-            message: `Your lucky number #${w.number} won ${w.tierName || `#${w.place}`} in "${committedData.gameTitle}"! Prize: ${w.prizeAmount} ETB (${w.pct}% of pool).`,
+            message: `Your lucky number #${w.number} won ${w.tierName || `#${w.place}`} in "${committedData.gameTitle}"! Prize: ${w.prizeAmount} ETB (${w.pct}% of prize pool).`,
             type: 'WIN',
             metadata: {
               drawId: committedData.id,
@@ -174,23 +229,57 @@ class DrawService {
         }
       }
 
-    await notificationService.sendAnnouncement({
-      title: '🎉 Lucky Draw Winner Announced!',
-      message: `The draw for "${gameTitle}" is complete. Check the winning numbers now!`,
-      audience: 'GAME',
-      gameId: gameId,
-    });
+      await notificationService.sendAnnouncement({
+        title: '🎉 Lucky Draw Winner Announced!',
+        message: `The draw for "${committedData.gameTitle}" is complete. Check the winning numbers now!`,
+        audience: 'GAME',
+        gameId: committedData.gameId,
+      });
     } catch (notifErr) {
       console.error('Error sending win notifications:', notifErr.message);
     }
 
-    return {
-      id: committedData.id,
-      gameId: committedData.gameId,
-      status: committedData.status,
-      winners: committedData.winners,
-      createdAt: committedData.createdAt,
-    };
+    return committedData;
+  }
+
+  async voidDraw(drawId, adminId, reason) {
+    const t = await sequelize.transaction();
+    try {
+      const draw = await Draw.findByPk(Number(drawId), {
+        transaction: t,
+        lock: t.LOCK.UPDATE,
+      });
+      if (!draw || draw.status !== 'COMPLETED') {
+        const error = new Error('Completed draw not found.');
+        error.status = 404;
+        throw error;
+      }
+
+      draw.status = 'VOID';
+      draw.voidReason = reason || 'Voided by administrator';
+      draw.voidedBy = adminId;
+      draw.voidedAt = new Date();
+      await draw.save({ transaction: t });
+
+      // Generate a fresh seed for the replacement draw and reopen the game
+      const nextSeed = crypto.randomBytes(32).toString('hex');
+      const nextHash = crypto.createHash('sha256').update(nextSeed).digest('hex');
+
+      await Game.update(
+        {
+          status: 'ACTIVE',
+          drawSeed: nextSeed,
+          seedHash: nextHash,
+        },
+        { where: { id: draw.gameId }, transaction: t }
+      );
+
+      await t.commit();
+      return draw;
+    } catch (err) {
+      if (!t.finished) await t.rollback();
+      throw err;
+    }
   }
 
   async getResults(gameId) {
@@ -204,6 +293,13 @@ class DrawService {
       gameId: r.gameId,
       status: r.status,
       winners: r.winners,
+      confirmedCount: r.confirmedCount,
+      totalSales: Number(r.totalSales),
+      commissionAmount: Number(r.commissionAmount),
+      prizePool: Number(r.prizePool),
+      seedHash: r.seedHash,
+      seedRevealed: r.seedRevealed,
+      voidReason: r.voidReason || null,
       createdAt: r.createdAt.toISOString(),
     }));
   }
@@ -222,7 +318,9 @@ class DrawService {
 
     return results.map((r) => {
       const winners = r.winners || [];
-      const totalPrize = winners.reduce((sum, w) => sum + (Number(w.prizeAmount) || 0), 0);
+      const totalPrize =
+        Number(r.prizePool) ||
+        winners.reduce((sum, w) => sum + (Number(w.prizeAmount) || 0), 0);
       return {
         id: r.id,
         gameId: r.gameId,
@@ -231,7 +329,12 @@ class DrawService {
         numberPrice: r.game ? r.game.numberPrice : null,
         status: r.status,
         winners,
-        totalPrize,
+        confirmedCount: r.confirmedCount,
+        totalSales: Number(r.totalSales),
+        commissionAmount: Number(r.commissionAmount),
+        prizePool: totalPrize,
+        seedHash: r.seedHash,
+        seedRevealed: r.seedRevealed,
         createdAt: r.createdAt.toISOString(),
       };
     });
@@ -242,7 +345,6 @@ class DrawService {
     const t = await sequelize.transaction();
 
     try {
-      // 1. Find WIN notifications for this game and delete them
       const winNotifications = await Notification.findAll({
         where: { type: 'WIN' },
         transaction: t,
@@ -263,14 +365,21 @@ class DrawService {
         });
       }
 
-      // 2. Delete the draw record and reopen the game
       await Draw.destroy({
         where: { gameId: numericGameId },
         transaction: t,
       });
 
+      const nextSeed = crypto.randomBytes(32).toString('hex');
+      const nextHash = crypto.createHash('sha256').update(nextSeed).digest('hex');
+
       await Game.update(
-        { status: 'ACTIVE' },
+        {
+          status: 'ACTIVE',
+          salesClosedAt: null,
+          drawSeed: nextSeed,
+          seedHash: nextHash,
+        },
         { where: { id: numericGameId }, transaction: t }
       );
 
