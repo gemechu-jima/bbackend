@@ -349,10 +349,6 @@ class NumberService {
     const t = await sequelize.transaction();
     try {
       const gameNumber = await GameNumber.findByPk(id, {
-        include: [
-          { model: User, as: 'user', attributes: ['id', 'firstName', 'lastName', 'phoneNumber'] },
-          { model: Game, as: 'game', attributes: ['id', 'title'] },
-        ],
         transaction: t,
         lock: t.LOCK.UPDATE,
       });
