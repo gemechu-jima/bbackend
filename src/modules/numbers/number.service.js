@@ -260,45 +260,90 @@ class NumberService {
     });
   }
 
-  async confirm(id, adminId = null) {
-    const t = await sequelize.transaction();
-    try {
-      const gameNumber = await GameNumber.findByPk(id, {
-        include: [
-          { model: User, as: 'user', attributes: ['id', 'firstName', 'lastName', 'phoneNumber'] },
-          { model: Game, as: 'game', attributes: ['id', 'title'] },
-        ],
-        transaction: t,
-        lock: t.LOCK.UPDATE,
-      });
+  // async confirm(id, adminId = null) {
+  //   const t = await sequelize.transaction();
+  //   try {
+  //     const gameNumber = await GameNumber.findByPk(id, {
+  //       include: [
+  //         { model: User, as: 'user', attributes: ['id', 'firstName', 'lastName', 'phoneNumber'] },
+  //         { model: Game, as: 'game', attributes: ['id', 'title'] },
+  //       ],
+  //       transaction: t,
+  //       lock: t.LOCK.UPDATE,
+  //     });
 
-      if (!gameNumber) {
-        const error = new Error('Number not found');
-        error.status = 404;
-        throw error;
-      }
+  //     if (!gameNumber) {
+  //       const error = new Error('Number not found');
+  //       error.status = 404;
+  //       throw error;
+  //     }
 
-      if (!gameNumber.userId) {
-        const error = new Error('Cannot confirm an unassigned number');
-        error.status = 400;
-        throw error;
-      }
+  //     if (!gameNumber.userId) {
+  //       const error = new Error('Cannot confirm an unassigned number');
+  //       error.status = 400;
+  //       throw error;
+  //     }
 
-      gameNumber.status = 'CONFIRMED';
-      gameNumber.confirmedAt = new Date();
-      gameNumber.confirmedById = adminId || gameNumber.confirmedById;
-      gameNumber.expiresAt = null;
-      await gameNumber.save({ transaction: t });
+  //     gameNumber.status = 'CONFIRMED';
+  //     gameNumber.confirmedAt = new Date();
+  //     gameNumber.confirmedById = adminId || gameNumber.confirmedById;
+  //     gameNumber.expiresAt = null;
+  //     await gameNumber.save({ transaction: t });
 
-      await this.syncPendingPaymentProofs(gameNumber.id, 'VERIFIED', adminId, null, t);
+  //     await this.syncPendingPaymentProofs(gameNumber.id, 'VERIFIED', adminId, null, t);
 
-      await t.commit();
-      return formatNumberItem(gameNumber);
-    } catch (err) {
-      await t.rollback();
+  //     await t.commit();
+  //     return formatNumberItem(gameNumber);
+  //   } catch (err) {
+  //     await t.rollback();
+  //     throw err;
+  //   }
+  // }
+  async confirm(numberId, adminId) {
+  return sequelize.transaction(async (t) => {
+    // 1. Lock ONLY the GameNumber row (no `include` here!)
+    const slot = await GameNumber.findByPk(numberId, {
+      transaction: t,
+      lock: t.LOCK.UPDATE,
+    });
+
+    if (!slot) {
+      const err = new Error('Number not found');
+      err.status = 404;
       throw err;
     }
-  }
+
+    if (slot.status === 'CONFIRMED') {
+      return slot;
+    }
+
+    if (slot.status !== 'RESERVED' || !slot.userId) {
+      const err = new Error('Only a RESERVED number with a holder can be confirmed');
+      err.status = 400;
+      throw err;
+    }
+
+    // 2. Update to CONFIRMED and clear expiresAt
+    await slot.update(
+      {
+        status: 'CONFIRMED',
+        confirmedById: adminId ?? null,
+        confirmedAt: new Date(),
+        expiresAt: null,
+      },
+      { transaction: t }
+    );
+
+    // 3. Optionally reload with Game / User associations AFTER locking/updating
+    return GameNumber.findByPk(slot.id, {
+      include: [
+        { model: Game, as: 'game' },
+        { model: User, as: 'user', attributes: ['id', 'firstName', 'lastName', 'phoneNumber'] },
+      ],
+      transaction: t,
+    });
+  });
+}
 
   async cancel(id, adminId = null) {
     const t = await sequelize.transaction();
