@@ -1,4 +1,5 @@
 const jwt = require('jsonwebtoken');
+const bcrypt = require('bcryptjs');
 const User = require('./user.model');
 const crypto = require('crypto');
 const { UniqueConstraintError } = require('sequelize');
@@ -49,15 +50,17 @@ formatUserResponse(user) {           // <-- inside the class
         name: fullName,
         phone: user.phoneNumber,
         role: user.role,
+        hasPassword: Boolean(user.password),
       },
       success: true,
     };
   }
 
- async login(phoneNumber, activationCode) {
+ async login(phoneNumber, activationCode, password) {
   const phone = normalizePhone(phoneNumber);
   if (!phone) throw httpError(400, 'Please enter a valid phone number.');
   const code = activationCode ? String(activationCode).trim() : '';
+  const pass = password ? String(password) : '';
 
   const user = await User.findOne({ where: { phoneNumber: phone } });
   if (!user) throw httpError(404, 'Phone number is not registered. Please register first.');
@@ -83,19 +86,39 @@ formatUserResponse(user) {           // <-- inside the class
       lastLoginAt: now,
       lastActiveAt: now,
     });
-  } else {
+  }
+
+  //Password check: mandatory for ADMIN, or for any PLAYER who has set a password
+  if (user.role === 'ADMIN' || Boolean(user.password)) {
+    if (!pass) {
+      throw httpError(403, 'Password is required for this account.', {
+        requiresPassword: true,
+        phone: user.phoneNumber,
+      });
+    }
+    if (!user.password || !(await bcrypt.compare(pass, user.password))) {
+      throw httpError(401, 'Invalid password.', { requiresPassword: true });
+    }
+  }
+
+  if (user.isActivated) {
     await user.update({ lastLoginAt: now, lastActiveAt: now });
   }
 
   return this.formatUserResponse(user);
 }
-async register({ firstName, lastName, phoneNumber }) {
+async register({ firstName, lastName, phoneNumber, password }) {
   const phone = normalizePhone(phoneNumber);
   if (!phone) throw httpError(400, 'Please enter a valid phone number.');
 
   const first = firstName ? String(firstName).trim() : '';
   if (!first) throw httpError(400, 'First name is required.');
   const last = lastName ? String(lastName).trim() : '';
+  const rawPassword = password ? String(password) : '';
+  if (rawPassword && rawPassword.length < 6) {
+    throw httpError(400, 'Password must be at least 6 characters.');
+  }
+  const hashedPassword = rawPassword ? await bcrypt.hash(rawPassword, 10) : null;
 
   const existing = await User.findOne({ where: { phoneNumber: phone } });
   if (existing) throw httpError(409, 'Phone number already registered. Please log in.');
@@ -106,12 +129,16 @@ async register({ firstName, lastName, phoneNumber }) {
     const adminCount = await User.count({ where: { role: 'ADMIN' } });
 
     if (adminPhone && phone === adminPhone && adminCount === 0) {
+      if (!hashedPassword) {
+        throw httpError(400, 'Admin account requires a password (at least 6 characters).');
+      }
       const now = new Date();
       const admin = await User.create({
         firstName: first,
         lastName: last,
         phoneNumber: phone,
         role: 'ADMIN',
+        password: hashedPassword,
         isActivated: true,
         lastLoginAt: now,
         lastActiveAt: now,
@@ -135,6 +162,7 @@ async register({ firstName, lastName, phoneNumber }) {
       lastName: last,
       phoneNumber: phone,
       role: 'PLAYER',
+      password: hashedPassword,
       isActivated: false,
       activationCode: code,
     });
@@ -148,6 +176,7 @@ async register({ firstName, lastName, phoneNumber }) {
         name: `${user.firstName} ${user.lastName || ''}`.trim(),
         phone: user.phoneNumber,
         role: user.role,
+        hasPassword: Boolean(user.password),
       },
     };
   } catch (err) {
@@ -205,7 +234,7 @@ async getAllUsers() {
   return user;
 }
 
-async updateProfile(userId, { name, phoneNumber }) {
+async updateProfile(userId, { name, phoneNumber, currentPassword, newPassword }) {
     const user = await User.findByPk(userId);
     if (!user) {
       const error = new Error('User not found');
@@ -243,11 +272,30 @@ async updateProfile(userId, { name, phoneNumber }) {
     const firstName = nameParts[0];
     const lastName = nameParts.slice(1).join(' ');
 
-    await user.update({
+    const updates = {
       firstName,
       lastName,
       phoneNumber: cleanPhone,
-    });
+    };
+
+    if (newPassword && String(newPassword).trim()) {
+      const cleanNew = String(newPassword);
+      if (cleanNew.length < 6) {
+        throw httpError(400, 'New password must be at least 6 characters.');
+      }
+      if (user.password) {
+        if (!currentPassword) {
+          throw httpError(400, 'Current password is required to set a new password.');
+        }
+        const ok = await bcrypt.compare(String(currentPassword), user.password);
+        if (!ok) {
+          throw httpError(401, 'Current password is incorrect.');
+        }
+      }
+      updates.password = await bcrypt.hash(cleanNew, 10);
+    }
+
+    await user.update(updates);
 
     return this.formatUserResponse(user);
   }
@@ -329,6 +377,7 @@ async toggleActivation(userId, isActivated) {
         name: fullName,
         phone: user.phoneNumber,
         role: user.role,
+        hasPassword: Boolean(user.password),
       },
       message: 'Registration successful. Activation code sent to your phone via SMS.',
       success: true,

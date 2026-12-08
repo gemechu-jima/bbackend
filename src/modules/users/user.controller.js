@@ -3,11 +3,11 @@ const userService = require('./user.service');
 class UserController {
   async login(req, res, next) {
     try {
-     const { phoneNumber, activationCode } = req.body;
+     const { phoneNumber, activationCode, password } = req.body;
       if (!phoneNumber || !phoneNumber.trim()) {
         return res.status(400).json({ message: 'Phone number is required' });
       }
-    const result = await userService.login(phoneNumber, activationCode);
+    const result = await userService.login(phoneNumber, activationCode, password);
     return res.status(200).json(result);
     } catch (err) {
       next(err);
@@ -16,12 +16,12 @@ class UserController {
 
   async register(req, res, next) {
     try {
-      const { firstName, lastName, phoneNumber } = req.body;
+      const { firstName, lastName, phoneNumber, password } = req.body;
       console.log(req.body)
       if (!phoneNumber || !firstName) {
         return res.status(400).json({ message: 'First name and phone number are required' });
       }
-      const result = await userService.register({ firstName, lastName, phoneNumber });
+      const result = await userService.register({ firstName, lastName, phoneNumber, password });
       return res.status(201).json(result);
     } catch (err) {
       next(err);
@@ -66,6 +66,8 @@ async updateMe(req, res, next) {
       const result = await userService.updateProfile(req.user.id, {
         name: req.body.name,
         phoneNumber: req.body.phoneNumber,
+        currentPassword: req.body.currentPassword,
+        newPassword: req.body.newPassword,
       });
       return res.status(200).json(result);
     } catch (err) {

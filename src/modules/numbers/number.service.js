@@ -7,6 +7,7 @@ const { sequelize } = require('../../config/database');
 
 function formatNumberItem(item, gameTitle = null) {
   const resolvedGameTitle = gameTitle || (item.game ? item.game.title : `Game #${item.gameId}`);
+  const gameNumberPrice = item.game?.numberPrice;
   return {
     id: item.id,
     numberId: item.id,
@@ -22,6 +23,8 @@ function formatNumberItem(item, gameTitle = null) {
     createdAt: item.createdAt ? item.createdAt.toISOString() : new Date().toISOString(),
     updatedAt: item.updatedAt ? item.updatedAt.toISOString() : new Date().toISOString(),
     gameTitle: resolvedGameTitle,
+    numberPrice: gameNumberPrice != null ? Number(gameNumberPrice) : null,
+    game: item.game ? { id: item.game.id, title: item.game.title, numberPrice: gameNumberPrice != null ? Number(gameNumberPrice) : null } : null,
     user: item.user
       ? {
           id: item.user.id,
@@ -38,7 +41,7 @@ class NumberService {
       where: { gameId: Number(gameId) },
       include: [
         { model: User, as: 'user', attributes: ['id', 'firstName', 'lastName', 'phoneNumber'] },
-        { model: Game, as: 'game', attributes: ['id', 'title'] },
+        { model: Game, as: 'game', attributes: ['id', 'title', 'numberPrice'] },
       ],
       order: [['number', 'ASC']],
     });
@@ -185,7 +188,7 @@ class NumberService {
         status: { [Op.ne]: 'AVAILABLE' },
       },
       include: [
-        { model: Game, as: 'game', attributes: ['id', 'title'] },
+        { model: Game, as: 'game', attributes: ['id', 'title', "numberPrice"] },
         { model: User, as: 'user', attributes: ['id', 'firstName', 'lastName', 'phoneNumber'] },
       ],
       order: [['updatedAt', 'DESC']],
@@ -202,7 +205,7 @@ class NumberService {
       },
       include: [
         { model: User, as: 'user', attributes: ['id', 'firstName', 'lastName', 'phoneNumber'] },
-        { model: Game, as: 'game', attributes: ['id', 'title'] },
+        { model: Game, as: 'game', attributes: ['id', 'title', 'numberPrice'] },
       ],
       order: [['number', 'ASC']],
     });
@@ -218,7 +221,7 @@ class NumberService {
       },
       include: [
         { model: User, as: 'user', attributes: ['id', 'firstName', 'lastName', 'phoneNumber'] },
-        { model: Game, as: 'game', attributes: ['id', 'title'] },
+        { model: Game, as: 'game', attributes: ['id', 'title', 'numberPrice'] },
       ],
       order: [['number', 'ASC']],
     });
@@ -233,7 +236,7 @@ class NumberService {
       },
       include: [
         { model: User, as: 'user', attributes: ['id', 'firstName', 'lastName', 'phoneNumber'] },
-        { model: Game, as: 'game', attributes: ['id', 'title'] },
+        { model: Game, as: 'game', attributes: ['id', 'title', 'numberPrice'] },
       ],
       order: [['updatedAt', 'DESC']],
     });
@@ -266,7 +269,7 @@ class NumberService {
   //     const gameNumber = await GameNumber.findByPk(id, {
   //       include: [
   //         { model: User, as: 'user', attributes: ['id', 'firstName', 'lastName', 'phoneNumber'] },
-  //         { model: Game, as: 'game', attributes: ['id', 'title'] },
+  //         { model: Game, as: 'game', attributes: ['id', 'title', 'numberPrice'] },
   //       ],
   //       transaction: t,
   //       lock: t.LOCK.UPDATE,
@@ -387,7 +390,7 @@ class NumberService {
     const gameNumber = await GameNumber.findByPk(id, {
       include: [
         { model: User, as: 'user', attributes: ['id', 'firstName', 'lastName', 'phoneNumber'] },
-        { model: Game, as: 'game', attributes: ['id', 'title'] },
+        { model: Game, as: 'game', attributes: ['id', 'title', 'numberPrice'] },
       ],
     });
 
