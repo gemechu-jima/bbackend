@@ -25,6 +25,8 @@ router.delete('/:id', authenticate, requireRole('ADMIN'), (req, res, next) =>
 router.patch('/:id/toggle-activation', authenticate, requireRole('ADMIN'), (req, res, next) =>
   userController.toggleActivation(req, res, next)
 );
+router.post('/forgot-password', userController.forgotPassword);
+router.post('/reset-password', userController.resetPassword);
 module.exports = router;
 
 const x=rateLimit({ windowMs: 15 * 60 * 1000, max: 10, message: { message: 'Too many attempts. Try again later.' } });

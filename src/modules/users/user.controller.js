@@ -127,7 +127,26 @@ async registerAndSendCode(req, res, next) {
       next(err);
     }
   }
+ forgotPassword=async(req, res, next)=> {
+  try {
+    const identifier = req.body.identifier || req.body.phoneNumber || req.body.email;
+    const result = await userService.requestPasswordReset(identifier);
+    res.json(result);
+  } catch (err) {
+    next(err);
+  }
+}
 
+resetPassword=async(req, res, next)=> {
+  try {
+    const identifier = req.body.identifier || req.body.phoneNumber || req.body.email;
+    const { code, newPassword } = req.body;
+    const result = await userService.resetPassword({ identifier, code, newPassword });
+    res.json(result);
+  } catch (err) {
+    next(err);
+  }
+}
 }
 
 module.exports = new UserController();
