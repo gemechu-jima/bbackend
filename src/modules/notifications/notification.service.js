@@ -151,6 +151,21 @@ async notifyAdmins({ title, message, type = 'SYSTEM', metadata = null }) {
     return { success: true };
   }
 
+  async deleteNotification(id, userId) {
+    const notification = await Notification.findOne({
+      where: { id: Number(id), userId: Number(userId) },
+    });
+
+    if (!notification) {
+      const err = new Error('Notification not found');
+      err.status = 404;
+      throw err;
+    }
+
+    await notification.destroy();
+    return { success: true };
+  }
+
   async getUnreadCount(userId) {
     return await Notification.count({
       where: { userId: Number(userId), isRead: false },

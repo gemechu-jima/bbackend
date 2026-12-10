@@ -40,6 +40,21 @@ class NotificationController {
     }
   }
 
+  async deleteNotification(req, res, next) {
+    try {
+      const result = await notificationService.deleteNotification(
+        req.params.id,
+        req.user.id,
+      );
+      return res.json(result);
+    } catch (err) {
+      if (err.status) {
+        return res.status(err.status).json({ message: err.message });
+      }
+      next(err);
+    }
+  }
+
   async getTemplates(req, res, next) {
     try {
       const templates = [
