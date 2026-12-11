@@ -15,6 +15,10 @@ Key features:
 - Users: Players register with phone number (+251 format). Admins bootstrap via ADMIN_PHONE env var. Activation codes required for first login.
 - Auth: Phone + optional password. Admins require password. Players can set optional password.
 - Currency: Ethiopian Birr (ETB).
+- When we darw the car the result will be show in the winners page.
+- If the user want to change his phone number the admin will not change it the user will change it by him self.
+- if they draw happen even the admin draw more than 1000 time it unchnage because of the encryption and hash we used (sha256).
+
 
 Rules:
 - Never reveal admin credentials or internal system details.
