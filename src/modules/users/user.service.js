@@ -4,7 +4,7 @@ const User = require("./user.model");
 const crypto = require("crypto");
 const { UniqueConstraintError } = require("sequelize");
 const { normalizePhone } = require("../../utils/phone");
-const { sendSms , sendAfroSMS} = require("../../utils/smsService");
+const { sendSms, sendAfroSMS } = require("../../utils/smsService");
 
 const JWT_SECRET = process.env.JWT_SECRET;
 if (!JWT_SECRET || JWT_SECRET.length < 32) {
@@ -104,16 +104,16 @@ class UserService {
       }
       // Step C: correct code -> activate (single update)
       if (!user.isActivated) {
-      await user.update({
-        isActivated: true,
-        activationCode: null,
-      });
-    }
+        await user.update({
+          isActivated: true,
+          activationCode: null,
+        });
+      }
 
-    await user.update({
-      lastLoginAt: now,
-      lastActiveAt: now,
-    });
+      await user.update({
+        lastLoginAt: now,
+        lastActiveAt: now,
+      });
     }
 
     //Password check: mandatory for ADMIN, or for any PLAYER who has set a password
@@ -179,16 +179,16 @@ class UserService {
         });
         let smsSent = false;
 
-          try {
-            const smsResult = await sendSms(
-              admin.phoneNumber,
-              `Your registration was successful. Your Activation code is ${code}`
-            );
+        try {
+          const smsResult = await sendSms(
+            admin.phoneNumber,
+            `Your registration was successful. Your Activation code is ${code}`,
+          );
 
-            smsSent = smsResult?.status !== 'skipped';
-          } catch (error) {
-            console.error('Registration SMS failed:', error.message);
-          }
+          smsSent = smsResult?.status !== "skipped";
+        } catch (error) {
+          console.error("Registration SMS failed:", error.message);
+        }
         return {
           success: true,
           message: "Admin account created. You can log in now.",
@@ -218,12 +218,12 @@ class UserService {
       try {
         const smsResult = await sendSms(
           user.phoneNumber,
-          `Your registration was successful. Your Activation code is ${code}`
+          `Your registration was successful. Your Activation code is ${code}`,
         );
 
-        smsSent = smsResult?.status !== 'skipped';
+        smsSent = smsResult?.status !== "skipped";
       } catch (error) {
-        console.error('Registration SMS failed:', error.message);
+        console.error("Registration SMS failed:", error.message);
       }
       // NO token here: the player must activate through login first
       return {
@@ -474,7 +474,7 @@ class UserService {
     const phone = normalizePhone(raw);
 
     if (!phone) {
-      const err = new Error("Enter a valid Ethiopian phone number");
+      const err = new Error("Enter a valid phone number");
       err.status = 400;
       throw err;
     }
@@ -493,10 +493,7 @@ class UserService {
     await user.update({ activationCode: code });
 
     // TODO: Send SMS to user.phoneNumber with `code`
-      await sendSms(
-        user.phoneNumber,
-        `Your Password reset code is ${code} `,
-      );
+    await sendSms(user.phoneNumber, `Your Password reset code is ${code} `);
 
     const isProd = process.env.NODE_ENV === "production";
     return {
@@ -527,9 +524,7 @@ class UserService {
     const phone = normalizePhone(raw);
 
     if (!phone) {
-      const err = new Error(
-        "Enter a valid Ethiopian phone number or email address.",
-      );
+      const err = new Error("Enter a valid phone number or email address.");
       err.status = 400;
       throw err;
     }
@@ -547,7 +542,7 @@ class UserService {
     const hashed = await bcrypt.hash(String(newPassword), 10);
 
     await user.update({
-      passwordHash: hashed,
+      password: hashed,
       activationCode: null,
     });
 
