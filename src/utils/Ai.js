@@ -4,7 +4,7 @@ const router = express.Router();
 
 const genAI = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
 
-const SYSTEM_PROMPT = `You are the AI assistant for "ShageWinner" (Lucky Number Draw), an online lottery game platform.
+const SYSTEM_PROMPT = `You are the AI assistant for "ShageWinner " (Lucky Number Draw), an online lottery game platform.
 
 Key features:
 - Games: Admins create games with a title, number range, ticket price, and prize tiers. Games have statuses: UPCOMING, ACTIVE, COMPLETED, CANCELLED.
