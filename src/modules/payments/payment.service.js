@@ -135,7 +135,6 @@ class PaymentService {
   }) {
     const rawIds = [
       ...(Array.isArray(numberIds) ? numberIds : []),
-      ...(Array.isArray(numbers) ? numbers : []),
       numberId,
       reservationId,
     ]
@@ -182,16 +181,10 @@ class PaymentService {
         throw error;
       }
 
-      const targetGameId = lockedNumbers[0].gameId;
       const targetUserId = Number(userId || lockedNumbers[0].userId);
 
-      // Verify all numbers belong to the same game, same player, and are still RESERVED
+      // Verify all numbers are still RESERVED and belong to the same player
       for (const num of lockedNumbers) {
-        if (Number(num.gameId) !== Number(targetGameId)) {
-          const error = new Error('All numbers in a single payment must belong to the same game');
-          error.status = 400;
-          throw error;
-        }
         if (num.status !== 'RESERVED') {
           const error = new Error(`Number #${num.number} is no longer reserved (${num.status})`);
           error.status = 409;
@@ -204,17 +197,9 @@ class PaymentService {
         }
       }
 
-      const game = await Game.findByPk(targetGameId, { transaction: t });
-      if (!game) {
-        const error = new Error('Game not found');
-        error.status = 404;
-        throw error;
-      }
-
-      // Check if an active proof already protects these numbers
+      // Check if an active proof already protects any of these numbers
       const existingActiveProof = await PaymentProof.findOne({
         where: {
-          gameId: targetGameId,
           userId: targetUserId,
           numberId: { [Op.in]: targetIds },
           status: { [Op.in]: ['UNDER_REVIEW', 'VERIFIED'] },
@@ -259,15 +244,19 @@ class PaymentService {
         }
       }
 
-      const unitPrice = Number(game.numberPrice) || 100;
-      const computedAmount = Number((unitPrice * targetIds.length).toFixed(2));
+      const computedAmount = Number(
+        lockedNumbers
+          .map((n) => Number(n.numberPrice || 0))
+          .reduce((sum, price) => sum + price, 0)
+          .toFixed(2)
+      );
 
       const createdProof = await PaymentProof.create(
         {
           numberId: targetIds[0],
           numberIds: targetIds,
           userId: targetUserId,
-          gameId: targetGameId,
+          gameId: null,
           amount: computedAmount,
           provider: resolvedProvider,
           transactionReference: cleanRef,
@@ -300,7 +289,6 @@ class PaymentService {
           type: 'PAYMENT',
           metadata: {
             paymentId: createdProof.id,
-            gameId: targetGameId,
             numberIds: targetIds,
           },
         });
