@@ -1,21 +1,28 @@
-const { Op, Sequelize } = require('sequelize');
-const PaymentProof = require('./payment.model');
-const GameNumber = require('../numbers/number.model');
-const User = require('../users/user.model');
-const Game = require('../games/game.model');
-const AuditEvent = require('../audit/audit.model');
-const { sequelize } = require('../../config/database');
-const { detectPaymentProvider } = require('../../utils/paymentDetector');
+const { Op, Sequelize } = require("sequelize");
+const PaymentProof = require("./payment.model");
+const GameNumber = require("../numbers/number.model");
+const User = require("../users/user.model");
+const Game = require("../games/game.model");
+const AuditEvent = require("../audit/audit.model");
+const { sequelize } = require("../../config/database");
+const { detectPaymentProvider } = require("../../utils/paymentDetector");
 
 function normalizeProvider(rawProvider, cleanRef) {
   const detected = detectPaymentProvider(cleanRef);
-  const candidate = String(rawProvider || detected || 'CBE')
+  const candidate = String(rawProvider || detected || "CBE")
     .trim()
     .toUpperCase()
-    .replace(/\s+/g, '_');
+    .replace(/\s+/g, "_");
 
-  const allowed = PaymentProof.PROVIDERS || ['CBE', 'TELEBIRR', 'CBE_BIRR', 'AWASH', 'DASHEN', 'OTHER'];
-  return allowed.includes(candidate) ? candidate : 'OTHER';
+  const allowed = PaymentProof.PROVIDERS || [
+    "CBE",
+    "TELEBIRR",
+    "CBE_BIRR",
+    "AWASH",
+    "DASHEN",
+    "OTHER",
+  ];
+  return allowed.includes(candidate) ? candidate : "OTHER";
 }
 
 function resolveNumberIds(proof) {
@@ -36,11 +43,11 @@ class PaymentService {
    * Check if a transaction reference number is unique and auto-detect provider
    */
   async checkReference({ reference, provider, userId, gameId, numberId }) {
-    if (!reference || typeof reference !== 'string' || !reference.trim()) {
+    if (!reference || typeof reference !== "string" || !reference.trim()) {
       return {
         isUnique: false,
         detectedProvider: null,
-        message: 'Transaction reference is required',
+        message: "Transaction reference is required",
       };
     }
 
@@ -52,26 +59,27 @@ class PaymentService {
         provider: detectedProvider,
         transactionReference: cleanRef,
       },
-      order: [['createdAt', 'DESC']],
+      order: [["createdAt", "DESC"]],
     });
 
     if (!existing) {
       return {
         isUnique: true,
         detectedProvider,
-        message: 'Reference number is unique and available.',
+        message: "Reference number is unique and available.",
       };
     }
 
-    if (existing.status === 'VERIFIED') {
+    if (existing.status === "VERIFIED") {
       return {
         isUnique: false,
         detectedProvider,
-        message: 'This transaction reference has already been verified and used.',
+        message:
+          "This transaction reference has already been verified and used.",
       };
     }
 
-    if (existing.status === 'UNDER_REVIEW') {
+    if (existing.status === "UNDER_REVIEW") {
       const targetId = Number(numberId);
       const isSameUser = userId && Number(existing.userId) === Number(userId);
       const isSameGame = gameId && Number(existing.gameId) === Number(gameId);
@@ -83,7 +91,8 @@ class PaymentService {
           isUnique: true,
           isPendingForCurrent: true,
           detectedProvider,
-          message: 'This reference is already submitted and under review for your reservation.',
+          message:
+            "This reference is already submitted and under review for your reservation.",
         };
       }
 
@@ -91,138 +100,231 @@ class PaymentService {
         return {
           isUnique: true,
           detectedProvider,
-          message: 'Valid reference for multi-number checkout.',
+          message: "Valid reference for multi-number checkout.",
         };
       }
 
       return {
         isUnique: false,
         detectedProvider,
-        message: 'This transaction reference is currently under review for another reservation.',
+        message:
+          "This transaction reference is currently under review for another reservation.",
       };
     }
 
-    if (existing.status === 'REJECTED') {
+    if (existing.status === "REJECTED") {
       return {
         isUnique: true,
         detectedProvider,
-        message: 'Reference was previously rejected and can be resubmitted with corrected proof.',
+        message:
+          "Reference was previously rejected and can be resubmitted with corrected proof.",
       };
     }
 
     return {
       isUnique: true,
       detectedProvider,
-      message: 'Reference number is available.',
+      message: "Reference number is available.",
     };
   }
 
   /**
    * Upload / submit payment proof for one or multiple reserved numbers
    */
-  async uploadProof({
-    reservationId,
-    numberId,
-    numberIds,
-    numbers,
-    userId,
-    provider,
-    paymentMethod,
-    transactionReference,
-    referenceNumber,
-    proofUrl: providedProofUrl,
-    file,
-  }) {
-    const rawIds = [
-      ...(Array.isArray(numberIds) ? numberIds : []),
-      numberId,
-      reservationId,
-    ]
-      .map((id) => Number(id))
-      .filter((id) => Number.isInteger(id) && id > 0);
+async uploadProof({
+  reservationId,
+  numberId,
+  numberIds,
+  numbers,
+  userId,
+  provider,
+  paymentMethod,
+  transactionReference,
+  referenceNumber,
+  proofUrl: providedProofUrl,
+  gameId,
+  file,
+}) {
+  // 1. Validate required Game ID
+  const parsedGameId = Number(gameId);
+  if (!Number.isInteger(parsedGameId) || parsedGameId <= 0) {
+    const error = new Error('A valid Game ID is required');
+    error.status = 400;
+    throw error;
+  }
 
-    const targetIds = Array.from(new Set(rawIds));
-    if (targetIds.length === 0) {
-      const error = new Error('At least one Number ID is required');
-      error.status = 400;
-      throw error;
-    }
+  // 2. Replace the old rawIds/explicitIds block right here:
+  const rawIds =
+    Array.isArray(numberIds) && numberIds.length > 0
+      ? numberIds
+      : numberId !== undefined && numberId !== null
+        ? [numberId]
+        : [reservationId];
 
+  const targetIds = Array.from(
+    new Set(
+      rawIds
+        .map((id) => Number(id))
+        .filter((id) => Number.isInteger(id) && id > 0)
+    )
+  );
+
+  const targetNumbers = Array.from(
+    new Set(
+      (Array.isArray(numbers) ? numbers : [])
+        .map((n) => Number(n))
+        .filter((n) => Number.isInteger(n) && n > 0)
+    )
+  );
+
+  if (targetIds.length === 0 && targetNumbers.length === 0) {
+    const error = new Error('At least one Number ID is required');
+    error.status = 400;
+    throw error;
+  }
+
+  // 3. Validate transaction reference, provider, and proof URL ...
+
+    // 3. Validate transaction reference, provider, and proof URL
     const rawRef = transactionReference || referenceNumber;
     const cleanRef = rawRef ? String(rawRef).trim().toUpperCase() : null;
     if (!cleanRef) {
-      const error = new Error('Transaction reference number is required');
+      const error = new Error("Transaction reference number is required");
       error.status = 400;
       throw error;
     }
 
-    const resolvedProvider = normalizeProvider(provider || paymentMethod, cleanRef);
-
-    // Payment proof URL must be provided (e.g. from Cloudinary); local disk upload is no longer used
+    const resolvedProvider = normalizeProvider(
+      provider || paymentMethod,
+      cleanRef,
+    );
     const proofUrl = providedProofUrl || null;
 
     if (!proofUrl) {
-      const error = new Error('Payment proof receipt image or URL is required');
+      const error = new Error("Payment proof receipt image or URL is required");
       error.status = 400;
       throw error;
     }
 
+    // 4. Lock numbers and create payment proof inside a transaction
     const t = await sequelize.transaction();
     try {
-      const lockedNumbers = await GameNumber.findAll({
-        where: { id: { [Op.in]: targetIds } },
+      let lockedNumbers = [];
+
+    if (targetIds.length > 0) {
+      // 1. Match by primary key `id`
+      const byId = await GameNumber.findAll({
+        where: {
+          id: { [Op.in]: targetIds },
+          gameId: parsedGameId,
+        },
         transaction: t,
         lock: t.LOCK.UPDATE,
       });
 
-      if (lockedNumbers.length !== targetIds.length) {
+      const matchedIds = new Set(byId.map((n) => Number(n.id)));
+      const matchedTicketNumbers = new Set(byId.map((n) => Number(n.number)));
+
+      // Filter out any values in targetIds that are already matched by `id` OR are the `number` of an already-matched row (e.g. [1032, 5] where id=1032 has number=5)
+      const remainingIds = targetIds.filter(
+        (val) => !matchedIds.has(val) && !matchedTicketNumbers.has(val)
+      );
+
+      if (remainingIds.length > 0) {
+        // 2. Try matching any genuinely remaining values by ticket `number`
+        const byNumber = await GameNumber.findAll({
+          where: {
+            gameId: parsedGameId,
+            number: { [Op.in]: remainingIds },
+          },
+          transaction: t,
+          lock: t.LOCK.UPDATE,
+        });
+
+        // Deduplicate by primary key `id`
+        const combinedMap = new Map();
+        for (const row of [...byId, ...byNumber]) {
+          combinedMap.set(Number(row.id), row);
+        }
+        lockedNumbers = Array.from(combinedMap.values());
+
+        // Verify every remaining value matched a ticket number
+        const foundRemainingNums = new Set(byNumber.map((n) => Number(n.number)));
+        const stillMissing = remainingIds.filter((val) => !foundRemainingNums.has(val));
+
+        if (stillMissing.length > 0) {
+          const error = new Error(
+            `One or more selected numbers were not found: ${stillMissing.join(', ')}`
+          );
+          error.status = 404;
+          throw error;
+        }
+      } else {
+        lockedNumbers = byId;
+      }
+    } else {
+      lockedNumbers = await GameNumber.findAll({
+        where: {
+          gameId: parsedGameId,
+          number: { [Op.in]: targetNumbers },
+        },
+        transaction: t,
+        lock: t.LOCK.UPDATE,
+      });
+
+      if (lockedNumbers.length !== targetNumbers.length) {
         const error = new Error('One or more selected numbers were not found');
         error.status = 404;
         throw error;
       }
+    }
 
+      const resolvedIds = lockedNumbers.map((n) => n.id);
       const targetUserId = Number(userId || lockedNumbers[0].userId);
 
-      // Verify all numbers are still RESERVED and belong to the same player
+      // 5. Verify all numbers are RESERVED by this player
       for (const num of lockedNumbers) {
-        if (num.status !== 'RESERVED') {
-          const error = new Error(`Number #${num.number} is no longer reserved (${num.status})`);
+        if (num.status !== "RESERVED") {
+          const error = new Error(
+            `Number #${num.number} (id=${num.id}, game=${num.gameId}) is no longer reserved (${num.status})`,
+          );
           error.status = 409;
           throw error;
         }
         if (Number(num.userId) !== targetUserId) {
-          const error = new Error(`Number #${num.number} is reserved by another player`);
+          const error = new Error(
+            `Number #${num.number} is reserved by another player`,
+          );
           error.status = 403;
           throw error;
         }
       }
 
-      // Check if an active proof already protects any of these numbers
+      // 6. Check expiration if no active proof already covers these numbers
       const existingActiveProof = await PaymentProof.findOne({
         where: {
           userId: targetUserId,
-          numberId: { [Op.in]: targetIds },
-          status: { [Op.in]: ['UNDER_REVIEW', 'VERIFIED'] },
+          numberId: { [Op.in]: resolvedIds },
+          status: { [Op.in]: ["UNDER_REVIEW", "VERIFIED"] },
         },
         transaction: t,
       });
 
-      // If no proof was submitted yet and the hold timer already elapsed, reject late upload
       const now = new Date();
       if (!existingActiveProof) {
         const expiredSlot = lockedNumbers.find(
-          (num) => num.expiresAt && new Date(num.expiresAt) <= now
+          (num) => num.expiresAt && new Date(num.expiresAt) <= now,
         );
         if (expiredSlot) {
           const error = new Error(
-            `Reservation for number #${expiredSlot.number} expired before payment proof was submitted.`
+            `Reservation for number #${expiredSlot.number} expired before payment proof was submitted.`,
           );
           error.status = 400;
           throw error;
         }
       }
 
-      // Enforce unique (provider, transactionReference)
+      // 7. Enforce unique (provider, transactionReference), allowing reuse if previously REJECTED
       const duplicateRef = await PaymentProof.findOne({
         where: {
           provider: resolvedProvider,
@@ -232,68 +334,69 @@ class PaymentService {
       });
 
       if (duplicateRef) {
-        if (duplicateRef.status === 'REJECTED') {
-          // Allow reusing a previously rejected reference by updating the rejected record
+        if (duplicateRef.status === "REJECTED") {
           await duplicateRef.destroy({ transaction: t });
         } else {
           const error = new Error(
-            `Transaction reference '${cleanRef}' (${resolvedProvider}) has already been used.`
+            `Transaction reference '${cleanRef}' (${resolvedProvider}) has already been used.`,
           );
           error.status = 409;
           throw error;
         }
       }
 
+      // 8. Calculate total amount, create proof record, and freeze reservation expiry
       const computedAmount = Number(
         lockedNumbers
           .map((n) => Number(n.numberPrice || 0))
           .reduce((sum, price) => sum + price, 0)
-          .toFixed(2)
+          .toFixed(2),
       );
 
       const createdProof = await PaymentProof.create(
         {
-          numberId: targetIds[0],
-          numberIds: targetIds,
+          numberId: resolvedIds[0],
+          numberIds: resolvedIds,
           userId: targetUserId,
-          gameId: null,
+          gameId: parsedGameId,
           amount: computedAmount,
           provider: resolvedProvider,
           transactionReference: cleanRef,
           proofUrl,
-          status: 'UNDER_REVIEW',
+          status: "UNDER_REVIEW",
         },
-        { transaction: t }
+        { transaction: t },
       );
 
-      // Freeze expiry on all covered RESERVED numbers until the admin approves or rejects
       await GameNumber.update(
         { expiresAt: null },
         {
           where: {
-            id: { [Op.in]: targetIds },
-            status: 'RESERVED',
+            id: { [Op.in]: resolvedIds },
+            gameId: parsedGameId,
+            status: "RESERVED",
           },
           transaction: t,
-        }
+        },
       );
 
       await t.commit();
 
+      // 9. Notify admins asynchronously after commit
       try {
-        const notificationService = require('../notifications/notification.service');
-        const numLabels = lockedNumbers.map((n) => `#${n.number}`).join(', ');
+        const notificationService = require("../notifications/notification.service");
+        const numLabels = lockedNumbers.map((n) => `#${n.number}`).join(", ");
         await notificationService.notifyAdmins({
-          title: 'Payment Proof Submitted',
+          title: "Payment Proof Submitted",
           message: `Payment of ${createdProof.amount} ETB (${createdProof.provider}) submitted for ${numLabels}.`,
-          type: 'PAYMENT',
+          type: "PAYMENT",
           metadata: {
             paymentId: createdProof.id,
-            numberIds: targetIds,
+            numberIds: resolvedIds,
           },
         });
       } catch (e) {
-        console.error('Error creating payment notification:', e.message);
+        console.error("Error creating payment notification:", e.message);
       }
 
       return createdProof;
@@ -313,11 +416,26 @@ class PaymentService {
   async getAll() {
     return await PaymentProof.findAll({
       include: [
-        { model: User, as: 'user', attributes: ['id', 'firstName', 'lastName', 'phoneNumber'], required: false },
-        { model: Game, as: 'game', attributes: ['id', 'title', 'numberPrice'], required: false },
-        { model: GameNumber, as: 'number', attributes: ['id', 'number', 'status'], required: false },
+        {
+          model: User,
+          as: "user",
+          attributes: ["id", "firstName", "lastName", "phoneNumber"],
+          required: false,
+        },
+        {
+          model: Game,
+          as: "game",
+          attributes: ["id", "title", "numberPrice"],
+          required: false,
+        },
+        {
+          model: GameNumber,
+          as: "number",
+          attributes: ["id", "number", "status"],
+          required: false,
+        },
       ],
-      order: [['createdAt', 'DESC']],
+      order: [["createdAt", "DESC"]],
     });
   }
 
@@ -329,53 +447,63 @@ class PaymentService {
     return await PaymentProof.findAll({
       where: { userId: Number(userId) },
       include: [
-        { model: Game, as: 'game', attributes: ['id', 'title', 'numberPrice'], required: false },
-        { model: GameNumber, as: 'number', attributes: ['id', 'number', 'status'], required: false },
+        {
+          model: Game,
+          as: "game",
+          attributes: ["id", "title", "numberPrice"],
+          required: false,
+        },
+        {
+          model: GameNumber,
+          as: "number",
+          attributes: ["id", "number", "status"],
+          required: false,
+        },
       ],
-      order: [['createdAt', 'DESC']],
+      order: [["createdAt", "DESC"]],
     });
   }
 
-async getByReservation(numberId) {
-  const id = Number(numberId);
-  if (!Number.isInteger(id) || id <= 0) {
-    return [];
-  }
+  async getByReservation(numberId) {
+    const id = Number(numberId);
+    if (!Number.isInteger(id) || id <= 0) {
+      return [];
+    }
 
-  const proofs = await PaymentProof.findAll({
-    where: {
-      [Op.or]: [
-        { numberId: id },
-        Sequelize.where(
-          Sequelize.cast(Sequelize.col('PaymentProof.number_ids'), 'TEXT'),
-          { [Op.like]: `%${id}%` }
-        ),
+    const proofs = await PaymentProof.findAll({
+      where: {
+        [Op.or]: [
+          { numberId: id },
+          Sequelize.where(
+            Sequelize.cast(Sequelize.col("PaymentProof.number_ids"), "TEXT"),
+            { [Op.like]: `%${id}%` },
+          ),
+        ],
+      },
+      include: [
+        {
+          model: User,
+          as: "user",
+          attributes: ["id", "firstName", "lastName", "phoneNumber"],
+          required: false,
+        },
+        {
+          model: Game,
+          as: "game",
+          attributes: ["id", "title", "numberPrice"],
+          required: false,
+        },
       ],
-    },
-    include: [
-      {
-        model: User,
-        as: 'user',
-        attributes: ['id', 'firstName', 'lastName', 'phoneNumber'],
-        required: false,
-      },
-      {
-        model: Game,
-        as: 'game',
-        attributes: ['id', 'title', 'numberPrice'],
-        required: false,
-      },
-    ],
-    order: [['createdAt', 'DESC']],
-  });
+      order: [["createdAt", "DESC"]],
+    });
 
-  // Filter strictly in JS so ID "1" does not falsely match ID "12" or "101"
-  return proofs.filter((proof) => {
-    if (Number(proof.numberId) === id) return true;
-    const ids = Array.isArray(proof.numberIds) ? proof.numberIds : [];
-    return ids.map((n) => Number(n)).includes(id);
-  });
-}
+    // Filter strictly in JS so ID "1" does not falsely match ID "12" or "101"
+    return proofs.filter((proof) => {
+      if (Number(proof.numberId) === id) return true;
+      const ids = Array.isArray(proof.numberIds) ? proof.numberIds : [];
+      return ids.map((n) => Number(n)).includes(id);
+    });
+  }
 
   async verify(id, reviewerId = 1) {
     const t = await sequelize.transaction();
@@ -385,79 +513,82 @@ async getByReservation(numberId) {
         lock: t.LOCK.UPDATE,
       });
       if (!proof) {
-        const error = new Error('Payment proof not found');
+        const error = new Error("Payment proof not found");
         error.status = 404;
         throw error;
       }
 
       const now = new Date();
-      proof.status = 'VERIFIED';
+      proof.status = "VERIFIED";
       proof.reviewedBy = reviewerId;
       proof.reviewedAt = now;
       await proof.save({ transaction: t });
 
-   const targetIds = resolveNumberIds(proof);
-    const confirmedNumbers = [];
+      const targetIds = resolveNumberIds(proof);
+      const confirmedNumbers = [];
 
-    if (targetIds.length > 0) {
-      const numberRows = await GameNumber.findAll({
-        where: { id: { [Op.in]: targetIds } },
-        transaction: t,
-        lock: t.LOCK.UPDATE,
-      });
+      if (targetIds.length > 0) {
+        const numberRows = await GameNumber.findAll({
+          where: { id: { [Op.in]: targetIds } },
+          transaction: t,
+          lock: t.LOCK.UPDATE,
+        });
 
-      for (const num of numberRows) {
-        const holderId = num.userId ?? proof.userId;
-        if (!holderId) {
-          const err = new Error(
-            `Cannot confirm number #${num.number}: missing holder userId.`
+        for (const num of numberRows) {
+          const holderId = num.userId ?? proof.userId;
+          if (!holderId) {
+            const err = new Error(
+              `Cannot confirm number #${num.number}: missing holder userId.`,
+            );
+            err.status = 400;
+            throw err;
+          }
+
+          await num.update(
+            {
+              status: "CONFIRMED",
+              userId: holderId,
+              confirmedAt: now,
+              confirmedById: reviewerId,
+              expiresAt: null,
+            },
+            { transaction: t },
           );
-          err.status = 400;
-          throw err;
+
+          confirmedNumbers.push(num);
         }
-
-        await num.update(
-          {
-            status: 'CONFIRMED',
-            userId: holderId,
-            confirmedAt: now,
-            confirmedById: reviewerId,
-            expiresAt: null,
-          },
-          { transaction: t }
-        );
-
-        confirmedNumbers.push(num);
       }
-    }
 
       await t.commit();
 
-      const { broadcastNumberUpdate } = require('../../utils/realtime');
+      const { broadcastNumberUpdate } = require("../../utils/realtime");
       for (const gNum of confirmedNumbers) {
         broadcastNumberUpdate({
           gameId: proof.gameId,
           numberId: gNum.id,
           number: gNum.number,
-          status: 'CONFIRMED',
+          status: "CONFIRMED",
         });
       }
 
       try {
-        const notificationService = require('../notifications/notification.service');
+        const notificationService = require("../notifications/notification.service");
         const numDisplay =
           confirmedNumbers.length > 0
-            ? confirmedNumbers.map((n) => `#${n.number}`).join(', ')
+            ? confirmedNumbers.map((n) => `#${n.number}`).join(", ")
             : `#${proof.numberId}`;
         await notificationService.createNotification({
           userId: proof.userId,
-          title: '✅ Payment Confirmed',
+          title: "✅ Payment Confirmed",
           message: `Your payment for ${numDisplay} has been confirmed. You are officially entered into the draw!`,
-          type: 'PAYMENT',
+          type: "PAYMENT",
           metadata: { numberIds: targetIds, proofId: proof.id },
         });
       } catch (notifErr) {
-        console.error('Error sending payment confirm notification:', notifErr.message);
+        console.error(
+          "Error sending payment confirm notification:",
+          notifErr.message,
+        );
       }
 
       return proof;
@@ -468,9 +599,9 @@ async getByReservation(numberId) {
   }
 
   async verifyPayment(paymentId, status, adminId, reason = null) {
-    if (status === 'APPROVED' || status === 'VERIFIED') {
+    if (status === "APPROVED" || status === "VERIFIED") {
       return await this.verify(paymentId, adminId);
-    } else if (status === 'REJECTED') {
+    } else if (status === "REJECTED") {
       return await this.reject(paymentId, reason, adminId);
     } else {
       const error = new Error(`Unsupported payment status: ${status}`);
@@ -487,13 +618,13 @@ async getByReservation(numberId) {
         lock: t.LOCK.UPDATE,
       });
       if (!proof) {
-        const error = new Error('Payment proof not found');
+        const error = new Error("Payment proof not found");
         error.status = 404;
         throw error;
       }
 
-      proof.status = 'REJECTED';
-      proof.reviewNote = note || 'Rejected by administrator';
+      proof.status = "REJECTED";
+      proof.reviewNote = note || "Rejected by administrator";
       proof.reviewedBy = reviewerId;
       proof.reviewedAt = new Date();
       await proof.save({ transaction: t });
@@ -503,13 +634,13 @@ async getByReservation(numberId) {
 
       if (targetIds.length > 0) {
         releasedNumbers = await GameNumber.findAll({
-          where: { id: { [Op.in]: targetIds }, status: 'RESERVED' },
+          where: { id: { [Op.in]: targetIds }, status: "RESERVED" },
           transaction: t,
         });
 
         await GameNumber.update(
           {
-            status: 'AVAILABLE',
+            status: "AVAILABLE",
             userId: null,
             reservedAt: null,
             confirmedAt: null,
@@ -517,39 +648,42 @@ async getByReservation(numberId) {
             expiresAt: null,
           },
           {
-            where: { id: { [Op.in]: targetIds }, status: 'RESERVED' },
+            where: { id: { [Op.in]: targetIds }, status: "RESERVED" },
             transaction: t,
-          }
+          },
         );
       }
 
       await t.commit();
 
-      const { broadcastNumberUpdate } = require('../../utils/realtime');
+      const { broadcastNumberUpdate } = require("../../utils/realtime");
       for (const gNum of releasedNumbers) {
         broadcastNumberUpdate({
           gameId: proof.gameId,
           numberId: gNum.id,
           number: gNum.number,
-          status: 'AVAILABLE',
+          status: "AVAILABLE",
         });
       }
 
       try {
-        const notificationService = require('../notifications/notification.service');
+        const notificationService = require("../notifications/notification.service");
         const numDisplay =
           releasedNumbers.length > 0
-            ? releasedNumbers.map((n) => `#${n.number}`).join(', ')
+            ? releasedNumbers.map((n) => `#${n.number}`).join(", ")
             : `#${proof.numberId}`;
         await notificationService.createNotification({
           userId: proof.userId,
-          title: '❌ Payment Proof Rejected',
-          message: `Your payment for ${numDisplay} was rejected: ${note || 'Invalid payment receipt'}. The number(s) have been released back to available.`,
-          type: 'PAYMENT',
+          title: "❌ Payment Proof Rejected",
+          message: `Your payment for ${numDisplay} was rejected: ${note || "Invalid payment receipt"}. The number(s) have been released back to available.`,
+          type: "PAYMENT",
           metadata: { numberIds: targetIds, proofId: proof.id },
         });
       } catch (notifErr) {
-        console.error('Error sending payment reject notification:', notifErr.message);
+        console.error(
+          "Error sending payment reject notification:",
+          notifErr.message,
+        );
       }
 
       return proof;
@@ -562,8 +696,8 @@ async getByReservation(numberId) {
   async reportMistake(id, reason, actorId = null) {
     return await AuditEvent.create({
       actorId,
-      action: 'PAYMENT_MISTAKE_REPORT',
-      reason: reason || 'Mistake reported during payment audit',
+      action: "PAYMENT_MISTAKE_REPORT",
+      reason: reason || "Mistake reported during payment audit",
       details: { proofId: Number(id) },
     });
   }

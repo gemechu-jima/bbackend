@@ -68,19 +68,22 @@ class PaymentController {
         screenshotUrl,
         imageUrl,
         amount,
+        gameId,
       } = req.body;
       const userId = req.user ? req.user.id : req.body.userId;
 
-      const paymentProof = await paymentService.uploadProof({
-        numberId: singleId || undefined,
-        numberIds,
-        userId,
-        provider: provider || paymentMethod,
-        transactionReference: transactionReference || referenceNumber,
-        proofUrl: proofUrl || screenshotUrl || imageUrl,
-        file: req.file,
-        amount,
-      });
+    const paymentProof = await paymentService.uploadProof({
+      numberId: singleId || undefined,
+      numberIds: req.body.numberIds,
+      numbers: req.body.numbers,
+      userId,
+      provider: provider || paymentMethod,
+      transactionReference: transactionReference || referenceNumber,
+      proofUrl: proofUrl || screenshotUrl || imageUrl,
+      gameId,
+      file: req.file,
+      amount,
+    });
 
       return res.status(201).json({
         message: 'Payment proof submitted successfully for verification',
@@ -115,6 +118,7 @@ class PaymentController {
         provider: req.body.provider || req.body.paymentMethod,
         transactionReference: req.body.transactionReference || req.body.referenceNumber,
         proofUrl,
+        gameId: req.body.gameId,
         file: req.file,
         amount: req.body.amount,
       });
