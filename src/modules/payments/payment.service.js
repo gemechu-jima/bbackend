@@ -159,13 +159,8 @@ class PaymentService {
 
     const resolvedProvider = normalizeProvider(provider || paymentMethod, cleanRef);
 
-    // Prefer permanent cloud storage URL (e.g. Cloudinary) if provided; fallback to local disk upload
-    let proofUrl = providedProofUrl || null;
-    if (!proofUrl && file) {
-      const env = require('../../config/env');
-      const baseUrl = (env.app.baseUrl || process.env.BASE_URL || 'http://localhost:3000').replace(/\/$/, '');
-      proofUrl = `${baseUrl}/uploads/${file.filename}`;
-    }
+    // Payment proof URL must be provided (e.g. from Cloudinary); local disk upload is no longer used
+    const proofUrl = providedProofUrl || null;
 
     if (!proofUrl) {
       const error = new Error('Payment proof receipt image or URL is required');
