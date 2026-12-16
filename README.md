@@ -38,6 +38,7 @@ NODE_ENV=production node src/server.js
 | `DB_PASSWORD` | Production DB password | — |
 | `DB_DIALECT` | `mysql` or `postgres` | `mysql` |
 | `BASE_URL` | Public URL for uploaded file links | `http://localhost:3000` |
+| `GEMINI_API_KEY` | Google Gemini API key for AI assistant | — |
 
 ---
 
@@ -175,8 +176,11 @@ There is **no separate reservations table** — all lifecycle state lives here.
 │                        kept for backward compatibility)          │
 │ • userId               INTEGER    NULL  FK → users.id  (PLAYER)  │
 │   (the player who uploaded this proof)                           │
-│ • gameId               INTEGER    NULL  FK → games.id            │
-│ • amount               DECIMAL    NOT NULL  DEFAULT 100.00       │
+│ • gameId               INTEGER    NOT NULL  FK → games.id            │
+│   (the game this payment covers — stored on every proof)            │
+│ • amount               DECIMAL    NOT NULL  DEFAULT 100.00          │
+│   (sum of each number's `numberPrice` — calculated per-number,      │
+│    not from client-sent value)                                      │
 │ • provider             VARCHAR    NOT NULL  DEFAULT 'CBE'        │
 │   (payment provider name, e.g. 'CBE', 'Telebirr', 'Awash')      │
 │ • transactionReference VARCHAR    NULL  (bank/mobile ref number)  │
@@ -324,6 +328,16 @@ users ──────┬─────────────────�
 
 ---
 
+### AI Assistant — `/api/ai`
+
+| Method | Path | Auth | Description |
+|---|---|---|---|
+| `POST` | `/api/ai/chat` | — | Chat with the ShageWinner AI assistant (powered by Google Gemini). Accepts `{ message, history }` and returns `{ reply }`. The system prompt teaches the AI about games, numbers/reservations, payments, draws, notifications, users, auth, currency (ETB), and phone formats (+251). |
+
+Requires `GEMINI_API_KEY` in `.env`.
+
+---
+
 ## Admin Identity Tracking
 
 The system supports **multiple admins**. Three fields on `game_numbers` identify which admin did what:
@@ -335,6 +349,18 @@ The system supports **multiple admins**. Three fields on `game_numbers` identify
 | `userId` | PLAYER | Player reserves a number (`POST /reserve`) |
 
 This allows full audit traceability — you can query which admin created a game's numbers and which admin verified each payment.
+
+---
+
+## Payment Amount Calculation
+
+Payment amounts are calculated **server-side** from each number's individual `numberPrice` (from the `games` table), never from a client-sent value:
+
+```
+computedAmount = SUM(numberPrice for each selected number)
+```
+
+This applies to both single-number and multi-number (batch) payment submissions. The `amount` field on `payment_proofs` always reflects this server-computed total.
 
 ---
 

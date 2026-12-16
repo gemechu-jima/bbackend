@@ -143,8 +143,8 @@ class UserService {
     if (!first) throw httpError(400, "First name is required.");
     const last = lastName ? String(lastName).trim() : "";
     const rawPassword = password ? String(password) : "";
-    if (rawPassword && rawPassword.length < 6) {
-      throw httpError(400, "Password must be at least 6 characters.");
+    if (rawPassword && rawPassword.length < 4) {
+      throw httpError(400, "Password must be at least 4 digits.");
     }
     const hashedPassword = rawPassword
       ? await bcrypt.hash(rawPassword, 10)
@@ -229,7 +229,7 @@ class UserService {
       return {
         success: true,
         message:
-          "Registration successful. Please get your activation code from Admin to log in.",
+          "Registration successful. You get your Activation code via SMS. if not contact admin!",
         user: {
           id: String(user.id),
           name: `${user.firstName} ${user.lastName || ""}`.trim(),
