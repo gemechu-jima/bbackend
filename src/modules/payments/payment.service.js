@@ -183,8 +183,6 @@ async uploadProof({
     throw error;
   }
 
-  // 3. Validate transaction reference, provider, and proof URL ...
-
     // 3. Validate transaction reference, provider, and proof URL
     const rawRef = transactionReference || referenceNumber;
     const cleanRef = rawRef ? String(rawRef).trim().toUpperCase() : null;
@@ -218,6 +216,14 @@ async uploadProof({
           id: { [Op.in]: targetIds },
           gameId: parsedGameId,
         },
+        include: [
+          {
+            model: Game,
+            as: "game",
+            attributes: ["id", "title", "numberPrice"],
+            required: true,
+          },
+        ],
         transaction: t,
         lock: t.LOCK.UPDATE,
       });
@@ -237,6 +243,14 @@ async uploadProof({
             gameId: parsedGameId,
             number: { [Op.in]: remainingIds },
           },
+          include: [
+            {
+              model: Game,
+              as: "game",
+              attributes: ["id", "title", "numberPrice"],
+              required: true,
+            },
+          ],
           transaction: t,
           lock: t.LOCK.UPDATE,
         });
@@ -268,6 +282,14 @@ async uploadProof({
           gameId: parsedGameId,
           number: { [Op.in]: targetNumbers },
         },
+        include: [
+          {
+            model: Game,
+            as: "game",
+            attributes: ["id", "title", "numberPrice"],
+            required: true,
+          },
+        ],
         transaction: t,
         lock: t.LOCK.UPDATE,
       });
@@ -348,7 +370,7 @@ async uploadProof({
       // 8. Calculate total amount, create proof record, and freeze reservation expiry
       const computedAmount = Number(
         lockedNumbers
-          .map((n) => Number(n.numberPrice || 0))
+          .map((n) => Number(n.game?.numberPrice || 0))
           .reduce((sum, price) => sum + price, 0)
           .toFixed(2),
       );
@@ -414,7 +436,7 @@ async uploadProof({
   }
 
   async getAll() {
-    return await PaymentProof.findAll({
+    const proofs = await PaymentProof.findAll({
       include: [
         {
           model: User,
@@ -436,6 +458,39 @@ async uploadProof({
         },
       ],
       order: [["createdAt", "DESC"]],
+    });
+
+    // Resolve numberIds (GameNumber IDs) to actual ticket numbers for UI display
+    const allNumberIds = new Set();
+    proofs.forEach((p) => {
+      if (Array.isArray(p.numberIds)) {
+        p.numberIds.forEach((id) => allNumberIds.add(Number(id)));
+      }
+    });
+
+    const numberMap = new Map();
+    if (allNumberIds.size > 0) {
+      const gameNumbers = await GameNumber.findAll({
+        where: { id: { [Op.in]: [...allNumberIds] } },
+        attributes: ["id", "number"],
+      });
+      gameNumbers.forEach((gn) => numberMap.set(gn.id, gn.number));
+    }
+
+    return proofs.map((p) => {
+      const plain = p.get ? p.get({ plain: true }) : p;
+      if (Array.isArray(plain.numberIds) && plain.numberIds.length > 0) {
+        plain.ticketNumbers = plain.numberIds.map(
+          (id) => numberMap.get(Number(id)) || id,
+        );
+      } else if (plain.number?.number != null) {
+        plain.ticketNumbers = [plain.number.number];
+      } else if (plain.numberId != null) {
+        plain.ticketNumbers = [numberMap.get(Number(plain.numberId)) || plain.numberId];
+      } else {
+        plain.ticketNumbers = [];
+      }
+      return plain;
     });
   }
 
