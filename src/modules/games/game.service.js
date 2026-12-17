@@ -49,13 +49,9 @@ async create(data, creatorId) {
         throw err;
       }
 
-      const reservationMinutes = Math.max(
-        1,
-        Math.min(60, Math.round(Number(data.reservationMinutes) || 10))
-      );
+      const reservationMinutes = Math.max( 1, Math.min(60, Math.round(Number(data.reservationMinutes) || 10)));
 
-      const commissionPercent =
-        data.commissionPercent !== undefined && data.commissionPercent !== ''
+      const commissionPercent =data.commissionPercent !== undefined && data.commissionPercent !== ''
           ? Number(data.commissionPercent)
           : 10.0;
 
@@ -87,7 +83,8 @@ async create(data, creatorId) {
 
       const game = await Game.create(
         {
-          title: (data.title || 'Lucky Game').trim(),
+          title: data.title.trim(),
+          imageUrl:data.imageUrl ?? "",
           totalNumbers: count,
           status: 'PENDING',
           numberPrice,
@@ -98,11 +95,11 @@ async create(data, creatorId) {
           minConfirmedToDraw,
           drawAt,
           autoDraw,
-          onePrizePerPlayer:
-            data.onePrizePerPlayer !== undefined ? Boolean(data.onePrizePerPlayer) : true,
+          onePrizePerPlayer:data.onePrizePerPlayer !== undefined ? Boolean(data.onePrizePerPlayer) : true,
           seedHash,
           drawSeed,
           createdBy: creatorId || 1,
+          
         },
         { transaction: t }
       );
@@ -131,6 +128,9 @@ async create(data, creatorId) {
 
     if (payload.title !== undefined && String(payload.title).trim()) {
       updates.title = String(payload.title).trim();
+    }
+    if(payload.imageUrl!==undefined){
+      updates.imageUrl=payload.imageUrl
     }
 
     if (payload.numberPrice !== undefined && payload.numberPrice !== '') {

@@ -108,7 +108,14 @@ const Game = sequelize.define('Game', {
     allowNull: true,
     comment: 'SERVER ONLY. Secret draw seed. Never return it in any API before the draw',
   },
+
   createdBy: { type: DataTypes.INTEGER, allowNull: false },
+  imageUrl: {
+  type: DataTypes.STRING(500), // or DataTypes.TEXT
+  allowNull: true,
+  defaultValue: null,
+},
+
 }, {
   tableName: 'games',
   timestamps: true,
