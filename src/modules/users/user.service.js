@@ -182,7 +182,7 @@ class UserService {
         try {
           const smsResult = await sendSms(
             admin.phoneNumber,
-            `Your registration was successful. Your Activation code is ${code}`,
+            `Your registration was successful. Your Activation code for shaggee winner is ${code}`,
           );
 
           smsSent = smsResult?.status !== "skipped";
@@ -218,7 +218,7 @@ class UserService {
       try {
         const smsResult = await sendSms(
           user.phoneNumber,
-          `Your registration was successful. Your Activation code is ${code}`,
+          `Your registration was successful. Your Activation code for shaggee winner is ${code}`,
         );
 
         smsSent = smsResult?.status !== "skipped";
@@ -229,7 +229,7 @@ class UserService {
       return {
         success: true,
         message:
-          "Registration successful. You get your Activation code via SMS. if not contact admin!",
+          "Registration successful. You get your Activation code for shaggee winner via SMS. if not contact admin!",
         user: {
           id: String(user.id),
           name: `${user.firstName} ${user.lastName || ""}`.trim(),
@@ -493,7 +493,7 @@ class UserService {
     await user.update({ activationCode: code });
 
     // TODO: Send SMS to user.phoneNumber with `code`
-    await sendSms(user.phoneNumber, `Your Password reset code is ${code} `);
+    await sendSms(user.phoneNumber, `Your Password reset code for shagge winner is ${code} `);
 
     const isProd = process.env.NODE_ENV === "production";
     return {
