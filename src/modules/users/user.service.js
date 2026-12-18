@@ -353,8 +353,8 @@ class UserService {
 
     if (newPassword && String(newPassword).trim()) {
       const cleanNew = String(newPassword);
-      if (cleanNew.length < 6) {
-        throw httpError(400, "New password must be at least 6 characters.");
+      if (cleanNew.length < 4) {
+        throw httpError(400, "New password must be at least 4 characters.");
       }
       if (user.password) {
         if (!currentPassword) {
@@ -493,7 +493,10 @@ class UserService {
     await user.update({ activationCode: code });
 
     // TODO: Send SMS to user.phoneNumber with `code`
-    await sendSms(user.phoneNumber, `Your Password reset code for shagge winner is ${code} `);
+    await sendSms(
+      user.phoneNumber,
+      `Your Password reset code for shagge winner is ${code} `,
+    );
 
     const isProd = process.env.NODE_ENV === "production";
     return {
