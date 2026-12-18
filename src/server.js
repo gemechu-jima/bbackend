@@ -16,6 +16,8 @@ const drawRouter = require('./modules/draws/draw.router');
 const notificationRouter = require('./modules/notifications/notification.router');
 const settingRouter = require('./modules/setting/setting.router');
 const aiRouter = require('./utils/Ai');
+const pollRoutes = require("./poll/poll.routes");
+
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -54,6 +56,7 @@ function registerRoutes(prefix) {
   app.use(`${prefix}/notifications`, notificationRouter);
   app.use(`${prefix}/settings`, settingRouter);
   app.use(`${prefix}/ai`, aiRouter);
+  app.use(`${prefix}/poll`, pollRoutes);
 }
 
 // Mount on /api and /api/v1
