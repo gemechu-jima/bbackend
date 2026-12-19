@@ -6,7 +6,7 @@ class SettingService {
       where: { id: 1 },
       defaults: {
         id: 1,
-        platformName: 'Bingo Platform',
+        platformName: 'ShageWinner Platform',
         currency: 'ETB',
         defaultReservationMinutes: 30,
       },
