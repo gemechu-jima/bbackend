@@ -135,6 +135,7 @@ class UserService {
 
     return this.formatUserResponse(user);
   }
+
   async register({ firstName, lastName, phoneNumber, password }) {
     const phone = normalizePhone(phoneNumber);
     if (!phone) throw httpError(400, "Please enter a valid phone number.");
@@ -163,7 +164,7 @@ class UserService {
         if (!hashedPassword) {
           throw httpError(
             400,
-            "Admin account requires a password (at least 6 characters).",
+            "Admin account requires a password (at least 4 characters).",
           );
         }
         const now = new Date();
@@ -177,18 +178,7 @@ class UserService {
           lastLoginAt: now,
           lastActiveAt: now,
         });
-        let smsSent = false;
 
-        try {
-          const smsResult = await sendSms(
-            admin.phoneNumber,
-            `Your registration was successful. Your Activation code for shaggee winner is ${code}`,
-          );
-
-          smsSent = smsResult?.status !== "skipped";
-        } catch (error) {
-          console.error("Registration SMS failed:", error.message);
-        }
         return {
           success: true,
           message: "Admin account created. You can log in now.",
@@ -197,39 +187,52 @@ class UserService {
             name: `${admin.firstName} ${admin.lastName || ""}`.trim(),
             phone: admin.phoneNumber,
             role: admin.role,
+            hasPassword: true,
           },
         };
       }
 
       // Normal player
-      const code = await this.generateUniqueActivationCode();
-      const user = await User.create({
-        firstName: first,
-        lastName: last,
-        phoneNumber: phone,
-        role: "PLAYER",
-        password: hashedPassword,
-        isActivated: false,
-        activationCode: code,
-      });
+      let user;
+      let code = null;
 
-      let smsSent = false;
+      if (hashedPassword) {
+        user = await User.create({
+          firstName: first,
+          lastName: last,
+          phoneNumber: phone,
+          role: "PLAYER",
+          password: hashedPassword,
+          isActivated: true,
+          activationCode: null,
+        });
+      } else {
+        code = await this.generateUniqueActivationCode();
+        user = await User.create({
+          firstName: first,
+          lastName: last,
+          phoneNumber: phone,
+          role: "PLAYER",
+          password: null,
+          isActivated: false,
+          activationCode: code,
+        });
 
-      try {
-        const smsResult = await sendSms(
-          user.phoneNumber,
-          `Your registration was successful. Your Activation code for shaggee winner is ${code}`,
-        );
-
-        smsSent = smsResult?.status !== "skipped";
-      } catch (error) {
-        console.error("Registration SMS failed:", error.message);
+        try {
+          await sendSms(
+            user.phoneNumber,
+            `Your registration was successful. Your Activation code for shaggee winner is ${code}`,
+          );
+        } catch (error) {
+          console.error("Registration SMS failed:", error.message);
+        }
       }
-      // NO token here: the player must activate through login first
+
       return {
         success: true,
-        message:
-          "Registration successful. You get your Activation code for shaggee winner via SMS. if not contact admin!",
+        message: hashedPassword
+          ? "Registration successful. You can log in now."
+          : "Registration successful. You get your Activation code for shaggee winner via SMS. If not, contact admin!",
         user: {
           id: String(user.id),
           name: `${user.firstName} ${user.lastName || ""}`.trim(),
