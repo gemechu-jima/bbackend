@@ -140,7 +140,6 @@ async uploadProof({
   provider,
   paymentMethod,
   transactionReference,
-  referenceNumber,
   proofUrl: providedProofUrl,
   gameId,
   file,
@@ -184,13 +183,9 @@ async uploadProof({
   }
 
     // 3. Validate transaction reference, provider, and proof URL
-    const rawRef = transactionReference || referenceNumber;
+    const rawRef = transactionReference ;
     const cleanRef = rawRef ? String(rawRef).trim().toUpperCase() : null;
-    if (!cleanRef) {
-      const error = new Error("Transaction reference number is required");
-      error.status = 400;
-      throw error;
-    }
+ 
 
     const resolvedProvider = normalizeProvider(
       provider || paymentMethod,
@@ -347,6 +342,7 @@ async uploadProof({
       }
 
       // 7. Enforce unique (provider, transactionReference), allowing reuse if previously REJECTED
+    if (cleanRef) {
       const duplicateRef = await PaymentProof.findOne({
         where: {
           provider: resolvedProvider,
@@ -366,6 +362,8 @@ async uploadProof({
           throw error;
         }
       }
+    }
+
 
       // 8. Calculate total amount, create proof record, and freeze reservation expiry
       const computedAmount = Number(
@@ -383,7 +381,7 @@ async uploadProof({
           gameId: parsedGameId,
           amount: computedAmount,
           provider: resolvedProvider,
-          transactionReference: cleanRef,
+          transactionReference: cleanRef || null,
           proofUrl,
           status: "UNDER_REVIEW",
         },

@@ -214,7 +214,7 @@ class UserService {
           phoneNumber: phone,
           role: "PLAYER",
           password: null,
-          isActivated: false,
+          isActivated: true,
           activationCode: code,
         });
 

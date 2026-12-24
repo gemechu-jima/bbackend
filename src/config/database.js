@@ -1,6 +1,6 @@
-const { Sequelize } = require('sequelize');
-const path = require('path');
-const env = require('./env');
+const { Sequelize } = require("sequelize");
+const path = require("path");
+const env = require("./env");
 
 let sequelize;
 
@@ -12,38 +12,64 @@ const commonOptions = {
     freezeTableName: true,
   },
   pool: {
-    max: 10,
+    max: 5,
     min: 0,
     acquire: 30000,
     idle: 10000,
   },
 };
 
-if (process.env.DATABASE_URL) {
-  const neon = require('@neondatabase/serverless');
-  const ws = require('ws');
-  neon.neonConfig.webSocketConstructor = ws;
+const provider = (process.env.DB_PROVIDER || "neon").toLowerCase();
 
-  sequelize = new Sequelize(process.env.DATABASE_URL, {
-    ...commonOptions,
-    dialect: 'postgres',
-    dialectModule: neon, // Tunnels PostgreSQL over HTTPS port 443 (bypasses port 5432 block)
-  });
-  console.log('🐘 Using Neon PostgreSQL Database over WebSocket/HTTPS (port 443)');
-} else if (env.app.nodeEnv === 'development') {
+if (process.env.DATABASE_URL) {
+  if (provider === "neon" || provider === "supabase") {
+    // Neon and Supabase: existing working WebSocket approach
+    const neon = require("@neondatabase/serverless");
+    const ws = require("ws");
+
+    neon.neonConfig.webSocketConstructor = ws;
+
+    sequelize = new Sequelize(process.env.DATABASE_URL, {
+      ...commonOptions,
+      dialect: "postgres",
+      dialectModule: neon,
+    });
+
+    console.log(`🐘 Using ${provider} PostgreSQL (WebSocket)`);
+  } else if (provider === "selfhosted") {
+    // Self-hosted: standard PostgreSQL driver
+    sequelize = new Sequelize(process.env.DATABASE_URL, {
+      ...commonOptions,
+      dialect: "postgres",
+      dialectModule: require("pg"),
+      dialectOptions:
+        process.env.DB_SSL === "true"
+          ? {
+              ssl: {
+                require: true,
+                rejectUnauthorized: false,
+              },
+            }
+          : {},
+    });
+
+    console.log("🐘 Using Self-hosted PostgreSQL (Standard Driver)");
+  } else {
+    throw new Error(`Unsupported database provider: ${provider}`);
+  }
+} else if (env.app.nodeEnv === "development") {
   sequelize = new Sequelize({
-    dialect: 'sqlite',
-    storage: env.database.storage || path.join(process.cwd(), 'database.sqlite'),
+    dialect: "sqlite",
+    storage:
+      env.database.storage || path.join(process.cwd(), "database.sqlite"),
     logging: false,
-    define: {
-      timestamps: true,
-      underscored: true,
-      freezeTableName: true,
-    },
+    define: commonOptions.define,
   });
-  console.log('📦 Using Temporary Local SQLite File Database (Ports Bypassed)');
+
+  console.log("📦 Using Local SQLite Database");
 } else {
-  const isPostgres = env.database.dialect === 'postgres';
+  const isPostgres = env.database.dialect === "postgres";
+
   sequelize = new Sequelize(
     env.database.database,
     env.database.username,
@@ -52,7 +78,7 @@ if (process.env.DATABASE_URL) {
       ...commonOptions,
       host: env.database.host,
       port: env.database.port,
-      dialect: isPostgres ? 'postgres' : 'mysql',
+      dialect: isPostgres ? "postgres" : "mysql",
       dialectOptions: env.database.ssl
         ? {
             ssl: {
@@ -61,7 +87,7 @@ if (process.env.DATABASE_URL) {
             },
           }
         : {},
-    }
+    },
   );
 }
 

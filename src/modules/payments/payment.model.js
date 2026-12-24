@@ -22,10 +22,8 @@ const PaymentProof = sequelize.define('PaymentProof', {
   },
   transactionReference: {
     type: DataTypes.STRING(150),
-    allowNull: false,
-    set(value) {
-      this.setDataValue('transactionReference', value == null ? null : String(value).trim().toUpperCase());
-    },
+    allowNull: true,
+    field: "transaction_reference",
   },
   proofUrl: { type: DataTypes.STRING(500), allowNull: false },
   status: {
