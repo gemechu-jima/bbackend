@@ -367,8 +367,31 @@ class DrawService {
       order: [["createdAt", "DESC"]],
     });
 
+    const userIds = [
+      ...new Set(
+        results.flatMap((r) =>
+          (r.winners || []).map((w) => Number(w.userId)).filter(Boolean),
+        ),
+      ),
+    ];
+
+    const users =
+      userIds.length > 0
+        ? await User.findAll({
+            where: { id: userIds },
+            attributes: ["id", "phoneNumber"],
+          })
+        : [];
+
+    const phoneMap = new Map(
+      users.map((u) => [Number(u.id), u.phoneNumber]),
+    );
+
     return results.map((r) => {
-      const winners = r.winners || [];
+      const winners = (r.winners || []).map((w) => ({
+        ...w,
+        phoneNumber: phoneMap.get(Number(w.userId)) || null,
+      }));
       const totalPrize =
         Number(r.prizePool) ||
         winners.reduce((sum, w) => sum + (Number(w.prizeAmount) || 0), 0);
