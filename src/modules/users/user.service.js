@@ -378,40 +378,55 @@ class UserService {
 
     return this.formatUserResponse(user);
   }
-  async updateUserByAdmin(userId, { firstName, lastName, phoneNumber, newRole }) {
+  async updateUserByAdmin(
+    userId,
+    { firstName, lastName, phoneNumber, newRole, role },
+    requesterId,
+  ) {
     const user = await User.findByPk(userId);
     if (!user) {
       const err = new Error("Player not found.");
       err.status = 404;
       throw err;
     }
-    const normalizedRole = String(newRole || "").toUpperCase();
-    if (!ALLOWED_ROLES.includes(normalizedRole)) {
-      const err = new Error(
-        `Invalid role. Allowed: ${ALLOWED_ROLES.join(", ")}`,
-      );
-      err.status = 400;
-      throw err;
-    }
-    if (
-      Number(targetUserId) === Number(requesterId) &&
-      normalizedRole !== "ADMIN"
-    ) {
-      const err = new Error("You cannot remove your own ADMIN role.");
-      err.status = 400;
-      throw err;
-    }
 
+    // Support either `newRole` or `role` from the request body
+    const incomingRole = newRole ?? role;
+    let updatedRole = user.role;
+
+    if (incomingRole && String(incomingRole).trim() !== "") {
+      const normalizedRole = String(incomingRole).trim().toUpperCase();
+
+      if (!ALLOWED_ROLES.includes(normalizedRole)) {
+        const err = new Error(
+          `Invalid role. Allowed: ${ALLOWED_ROLES.join(", ")}`,
+        );
+        err.status = 400;
+        throw err;
+      }
+
+      if (
+        requesterId &&
+        Number(userId) === Number(requesterId) &&
+        normalizedRole !== "ADMIN"
+      ) {
+        const err = new Error("You cannot remove your own ADMIN role.");
+        err.status = 400;
+        throw err;
+      }
+
+      updatedRole = normalizedRole;
+    }
 
     await user.update({
       firstName: firstName?.trim() || user.firstName,
       lastName: lastName?.trim() || user.lastName,
       phoneNumber: phoneNumber?.trim() || user.phoneNumber,
-      role: newRole?.trim().toUpperCase() || user.role,
+      role: updatedRole,
     });
+
     return user;
   }
-
   async deleteUser(userId) {
     const user = await User.findByPk(userId);
     if (!user) {
@@ -578,7 +593,6 @@ class UserService {
   }
 
   async updateRole(targetUserId, newRole, requesterId) {
- 
     const normalizedRole = String(newRole || "").toUpperCase();
 
     if (!ALLOWED_ROLES.includes(normalizedRole)) {
