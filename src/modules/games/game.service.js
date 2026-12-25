@@ -55,8 +55,8 @@ async create(data, creatorId) {
           ? Number(data.commissionPercent)
           : 10.0;
 
-      if (!Number.isFinite(commissionPercent) || commissionPercent < 0 || commissionPercent > 50) {
-        const err = new Error('Commission percent must be between 0 and 50.');
+      if (!Number.isFinite(commissionPercent) || commissionPercent < 0 || commissionPercent > 100) {
+        const err = new Error('Commission percent must be between 0 and 100.');
         err.status = 400;
         throw err;
       }
