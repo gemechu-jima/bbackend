@@ -380,7 +380,7 @@ class UserService {
   }
   async updateUserByAdmin(
     userId,
-    { firstName, lastName, phoneNumber, newRole, role },
+    { firstName, lastName, phoneNumber, newRole},
     requesterId,
   ) {
     const user = await User.findByPk(userId);
@@ -391,7 +391,7 @@ class UserService {
     }
 
     // Support either `newRole` or `role` from the request body
-    const incomingRole = newRole ?? role;
+    const incomingRole = newRole;
     let updatedRole = user.role;
 
     if (incomingRole && String(incomingRole).trim() !== "") {
