@@ -1,14 +1,18 @@
-const userService = require('./user.service');
+const userService = require("./user.service");
 
 class UserController {
   async login(req, res, next) {
     try {
-     const { phoneNumber, activationCode, password } = req.body;
+      const { phoneNumber, activationCode, password } = req.body;
       if (!phoneNumber || !phoneNumber.trim()) {
-        return res.status(400).json({ message: 'Phone number is required' });
+        return res.status(400).json({ message: "Phone number is required" });
       }
-    const result = await userService.login(phoneNumber, activationCode, password);
-    return res.status(200).json(result);
+      const result = await userService.login(
+        phoneNumber,
+        activationCode,
+        password,
+      );
+      return res.status(200).json(result);
     } catch (err) {
       next(err);
     }
@@ -17,11 +21,18 @@ class UserController {
   async register(req, res, next) {
     try {
       const { firstName, lastName, phoneNumber, password } = req.body;
-      console.log(req.body)
+      console.log(req.body);
       if (!phoneNumber || !firstName) {
-        return res.status(400).json({ message: 'First name and phone number are required' });
+        return res
+          .status(400)
+          .json({ message: "First name and phone number are required" });
       }
-      const result = await userService.register({ firstName, lastName, phoneNumber, password });
+      const result = await userService.register({
+        firstName,
+        lastName,
+        phoneNumber,
+        password,
+      });
       return res.status(201).json(result);
     } catch (err) {
       next(err);
@@ -46,22 +57,27 @@ class UserController {
     }
   }
   async updateActivation(req, res, next) {
-  try {
-    const isActivated =
-      typeof req.body.isActivated === 'boolean'
-        ? req.body.isActivated
-        : req.body.status === 'ACTIVE';
+    try {
+      const isActivated =
+        typeof req.body.isActivated === "boolean"
+          ? req.body.isActivated
+          : req.body.status === "ACTIVE";
 
-    const user = await userService.updateActivation(req.params.id, isActivated);
-    return res.status(200).json(user);
-  } catch (err) {
-    if (err.status) {
-      return res.status(err.status).json({ success: false, message: err.message });
+      const user = await userService.updateActivation(
+        req.params.id,
+        isActivated,
+      );
+      return res.status(200).json(user);
+    } catch (err) {
+      if (err.status) {
+        return res
+          .status(err.status)
+          .json({ success: false, message: err.message });
+      }
+      next(err);
     }
-    next(err);
   }
-}
-async updateMe(req, res, next) {
+  async updateMe(req, res, next) {
     try {
       const result = await userService.updateProfile(req.user.id, {
         name: req.body.name,
@@ -81,41 +97,52 @@ async updateMe(req, res, next) {
     }
   }
   async updateUserByAdmin(req, res, next) {
-  try {
-    const updated = await userService.updateUserByAdmin(req.params.id, req.body);
-    return res.status(200).json(updated);
-  } catch (err) {
-    if (err.status) return res.status(err.status).json({ message: err.message });
-    next(err);
+    try {
+      const updated = await userService.updateUserByAdmin(
+        req.params.id,
+        req.body,
+        req.user.id,
+      );
+      return res.status(200).json(updated);
+    } catch (err) {
+      if (err.status)
+        return res.status(err.status).json({ message: err.message });
+      next(err);
+    }
   }
-}
 
-async deleteUser(req, res, next) {
-  try {
-    await userService.deleteUser(req.params.id);
-    return res.status(200).json({ success: true, message: 'Player deleted.' });
-  } catch (err) {
-    if (err.status) return res.status(err.status).json({ message: err.message });
-    next(err);
+  async deleteUser(req, res, next) {
+    try {
+      await userService.deleteUser(req.params.id);
+      return res
+        .status(200)
+        .json({ success: true, message: "Player deleted." });
+    } catch (err) {
+      if (err.status)
+        return res.status(err.status).json({ message: err.message });
+      next(err);
+    }
   }
-}
-async toggleActivation(req, res, next) {
-  try {
-    const updated = await userService.toggleActivation(
-      req.params.id,
-      req.body.isActivated
-    );
-    return res.status(200).json(updated);
-  } catch (err) {
-    if (err.status) return res.status(err.status).json({ message: err.message });
-    next(err);
+  async toggleActivation(req, res, next) {
+    try {
+      const updated = await userService.toggleActivation(
+        req.params.id,
+        req.body.isActivated,
+      );
+      return res.status(200).json(updated);
+    } catch (err) {
+      if (err.status)
+        return res.status(err.status).json({ message: err.message });
+      next(err);
+    }
   }
-}
-async registerAndSendCode(req, res, next) {
+  async registerAndSendCode(req, res, next) {
     try {
       const { firstName, lastName, phoneNumber } = req.body;
       if (!phoneNumber || !firstName) {
-        return res.status(400).json({ message: 'First name and phone number are required' });
+        return res
+          .status(400)
+          .json({ message: "First name and phone number are required" });
       }
       const result = await userService.registerAndSendCode({
         firstName,
@@ -127,49 +154,53 @@ async registerAndSendCode(req, res, next) {
       next(err);
     }
   }
- forgotPassword=async(req, res, next)=> {
-  try {
-    const identifier = req.body.identifier || req.body.phoneNumber || req.body.email;
-    const result = await userService.requestPasswordReset(identifier);
-    res.json(result);
-  } catch (err) {
-    next(err);
-  }
-}
-
-resetPassword=async(req, res, next)=> {
-  try {
-    const identifier = req.body.identifier || req.body.phoneNumber || req.body.email;
-    const { code, newPassword } = req.body;
-    const result = await userService.resetPassword({ identifier, code, newPassword });
-    res.json(result);
-  } catch (err) {
-    next(err);
-  }
-}
-
-async updateRole(req, res, next) {
-  try {
-    const updatedUser = await userService.updateRole(
-      req.params.id,
-      req.body.role,
-      req.user.id,
-    );
-
-    return res.json({
-      success: true,
-      message: `User role updated to ${updatedUser.role}`,
-      data: updatedUser,
-    });
-  } catch (err) {
-    if (err.status) {
-      return res.status(err.status).json({ message: err.message });
+  forgotPassword = async (req, res, next) => {
+    try {
+      const identifier =
+        req.body.identifier || req.body.phoneNumber || req.body.email;
+      const result = await userService.requestPasswordReset(identifier);
+      res.json(result);
+    } catch (err) {
+      next(err);
     }
-    return next(err);
-  }
-}
+  };
 
+  resetPassword = async (req, res, next) => {
+    try {
+      const identifier =
+        req.body.identifier || req.body.phoneNumber || req.body.email;
+      const { code, newPassword } = req.body;
+      const result = await userService.resetPassword({
+        identifier,
+        code,
+        newPassword,
+      });
+      res.json(result);
+    } catch (err) {
+      next(err);
+    }
+  };
+
+  async updateRole(req, res, next) {
+    try {
+      const updatedUser = await userService.updateRole(
+        req.params.id,
+        req.body.role,
+        req.user.id,
+      );
+
+      return res.json({
+        success: true,
+        message: `User role updated to ${updatedUser.role}`,
+        data: updatedUser,
+      });
+    } catch (err) {
+      if (err.status) {
+        return res.status(err.status).json({ message: err.message });
+      }
+      return next(err);
+    }
+  }
 }
 
 module.exports = new UserController();
-
