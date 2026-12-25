@@ -165,8 +165,8 @@ async create(data, creatorId) {
 
     if (payload.commissionPercent !== undefined && payload.commissionPercent !== '') {
       const comm = Number(payload.commissionPercent);
-      if (!Number.isFinite(comm) || comm < 0 || comm > 50) {
-        const err = new Error('commissionPercent must be between 0 and 50.');
+      if (!Number.isFinite(comm) || comm < 0 || comm > 100) {
+        const err = new Error('commissionPercent must be between 0 and 100.');
         err.status = 400;
         throw err;
       }
