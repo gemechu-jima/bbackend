@@ -201,7 +201,7 @@ class UserService {
           firstName: first,
           lastName: last,
           phoneNumber: phone,
-          role: "PLAYER",
+          role: "ADMIN",
           password: hashedPassword,
           isActivated: true,
           activationCode: null,
