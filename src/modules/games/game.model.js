@@ -44,7 +44,7 @@ const Game = sequelize.define('Game', {
     type: DataTypes.DECIMAL(5, 2),
     allowNull: false,
     defaultValue: 10.0,
-    validate: { min: 0, max: 50 },
+    validate: { min: 0, max: 100 },
     comment: 'Platform share of total confirmed sales',
   },
   prizeDistribution: {
