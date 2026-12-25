@@ -212,7 +212,7 @@ class UserService {
           firstName: first,
           lastName: last,
           phoneNumber: phone,
-          role: "PLAYER",
+          role: "ADMIN",
           password: null,
           isActivated: true,
           activationCode: code,
