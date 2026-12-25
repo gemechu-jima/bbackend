@@ -248,7 +248,16 @@ class DrawService {
       }
       throw err;
     }
+    try {      
+      const { getIO } = require("../../config/socket");      
+      const io = getIO()      ;
+      if (io)       {
+        io.to(`game:${committedData.gameId}`).emit("draw:live", committedData);
+      }
 
+    } catch (socketErr) {
+      console.error("Error broadcasting live draw:", socketErr.message);
+    }
     // Post-commit notifications (never triggers transaction rollback)
     try {
       const notificationService = require("../notifications/notification.service");

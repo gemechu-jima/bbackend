@@ -3,7 +3,7 @@ const drawService = require('./draw.service');
 class DrawController {
   async drawNow(req, res, next) {
     try {
-      const adminId = req.user?.id || 1;
+      const adminId = req.user?.id ;
       const result = await drawService.drawNow(req.params.gameId, adminId);
       return res.status(201).json(result);
     } catch (err) {

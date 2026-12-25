@@ -17,8 +17,7 @@ const notificationRouter = require('./modules/notifications/notification.router'
 const settingRouter = require('./modules/setting/setting.router');
 const aiRouter = require('./utils/Ai');
 const pollRoutes = require("./poll/poll.routes");
-
-
+const { initSocket } = require("./config/socket");
 const app = express();
 const PORT = process.env.PORT || 3000;
 const HOST = process.env.HOST || '0.0.0.0';
@@ -33,6 +32,9 @@ app.use(cors({
 
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
+  const httpServer = http.createServer(app);
+  initSocket(httpServer);
+
 // Serve uploaded payment screenshots statically
 app.use('/uploads', express.static(path.join(__dirname, '../uploads')));
 // Health check
@@ -45,6 +47,8 @@ app.get('/health', (req, res) => {
     dialect: sequelize.getDialect(),
   });
 });
+
+
 
 // Helper function to mount routes on both /api and /api/v1
 function registerRoutes(prefix) {
