@@ -147,6 +147,28 @@ resetPassword=async(req, res, next)=> {
     next(err);
   }
 }
+
+async updateRole(req, res, next) {
+  try {
+    const updatedUser = await userService.updateRole(
+      req.params.id,
+      req.body.role,
+      req.user.id,
+    );
+
+    return res.json({
+      success: true,
+      message: `User role updated to ${updatedUser.role}`,
+      data: updatedUser,
+    });
+  } catch (err) {
+    if (err.status) {
+      return res.status(err.status).json({ message: err.message });
+    }
+    return next(err);
+  }
+}
+
 }
 
 module.exports = new UserController();

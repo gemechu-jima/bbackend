@@ -19,7 +19,7 @@ function httpError(status, message, data) {
   if (data) e.data = data;
   return e;
 }
-
+const ALLOWED_ROLES = ["PLAYER", "ADMIN"];
 function safeEqual(a, b) {
   const x = Buffer.from(String(a));
   const y = Buffer.from(String(b));
@@ -201,7 +201,7 @@ class UserService {
           firstName: first,
           lastName: last,
           phoneNumber: phone,
-          role: "ADMIN",
+          role: "PLAYER",
           password: hashedPassword,
           isActivated: true,
           activationCode: null,
@@ -212,7 +212,7 @@ class UserService {
           firstName: first,
           lastName: last,
           phoneNumber: phone,
-          role: "ADMIN",
+          role: "PLAYER",
           password: null,
           isActivated: true,
           activationCode: code,
@@ -378,17 +378,36 @@ class UserService {
 
     return this.formatUserResponse(user);
   }
-  async updateUserByAdmin(userId, { firstName, lastName, phoneNumber }) {
+  async updateUserByAdmin(userId, { firstName, lastName, phoneNumber, newRole }) {
     const user = await User.findByPk(userId);
     if (!user) {
       const err = new Error("Player not found.");
       err.status = 404;
       throw err;
     }
+    const normalizedRole = String(newRole || "").toUpperCase();
+    if (!ALLOWED_ROLES.includes(normalizedRole)) {
+      const err = new Error(
+        `Invalid role. Allowed: ${ALLOWED_ROLES.join(", ")}`,
+      );
+      err.status = 400;
+      throw err;
+    }
+    if (
+      Number(targetUserId) === Number(requesterId) &&
+      normalizedRole !== "ADMIN"
+    ) {
+      const err = new Error("You cannot remove your own ADMIN role.");
+      err.status = 400;
+      throw err;
+    }
+
+
     await user.update({
       firstName: firstName?.trim() || user.firstName,
       lastName: lastName?.trim() || user.lastName,
       phoneNumber: phoneNumber?.trim() || user.phoneNumber,
+      role: newRole?.trim().toUpperCase() || user.role,
     });
     return user;
   }
@@ -556,6 +575,43 @@ class UserService {
       message:
         "Password reset successful. You can now log in with your new password.",
     };
+  }
+
+  async updateRole(targetUserId, newRole, requesterId) {
+ 
+    const normalizedRole = String(newRole || "").toUpperCase();
+
+    if (!ALLOWED_ROLES.includes(normalizedRole)) {
+      const err = new Error(
+        `Invalid role. Allowed: ${ALLOWED_ROLES.join(", ")}`,
+      );
+      err.status = 400;
+      throw err;
+    }
+
+    if (
+      Number(targetUserId) === Number(requesterId) &&
+      normalizedRole !== "ADMIN"
+    ) {
+      const err = new Error("You cannot remove your own ADMIN role.");
+      err.status = 400;
+      throw err;
+    }
+
+    const user = await User.findByPk(Number(targetUserId), {
+      attributes: ["id", "phoneNumber", "role"],
+    });
+
+    if (!user) {
+      const err = new Error("User not found.");
+      err.status = 404;
+      throw err;
+    }
+
+    user.role = normalizedRole;
+    await user.save();
+
+    return user.toJSON();
   }
 }
 

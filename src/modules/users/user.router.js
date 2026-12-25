@@ -16,6 +16,10 @@ router.get('/', authenticate, requireRole('ADMIN'), (req, res, next) => userCont
 router.patch('/:id/activation', authenticate, requireRole('ADMIN'), (req, res, next) =>
   userController.updateActivation(req, res, next)
 );
+router.patch("/:id/role",
+ authenticate, requireRole('ADMIN'),(req, res, next) => userController.updateRole(req, res, next),
+);
+
 router.patch('/:id', authenticate, requireRole('ADMIN'), (req, res, next) =>
   userController.updateUserByAdmin(req, res, next)
 );
