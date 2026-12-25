@@ -101,7 +101,7 @@ class UserController {
       const updated = await userService.updateUserByAdmin(
         req.params.id,
         req.body,
-        req.user.id,
+        req?.user?.id,
       );
       return res.status(200).json(updated);
     } catch (err) {
