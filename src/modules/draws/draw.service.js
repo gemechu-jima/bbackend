@@ -248,13 +248,17 @@ class DrawService {
       }
       throw err;
     }
-    try {      
-      const { getIO } = require("../../config/socket");      
-      const io = getIO()      ;
-      if (io)       {
-        io.to(`game:${committedData.gameId}`).emit("draw:live", committedData);
+    try {
+      const { getIO } = require("../../config/socket");
+      const io = getIO();
+      if (io) {
+        const room = `game:${committedData.gameId}`;
+        const roomSize = io.sockets.adapter.rooms.get(room)?.size || 0;
+        console.log(`[Socket.IO] Emitting draw:live to ${room} (clients: ${roomSize})`);
+        io.to(room).emit("draw:live", committedData);
       }
-
+      const { broadcast } = require("../../utils/realtime");
+      broadcast("DRAW_LIVE", committedData);
     } catch (socketErr) {
       console.error("Error broadcasting live draw:", socketErr.message);
     }
@@ -328,6 +332,27 @@ class DrawService {
       );
 
       await t.commit();
+
+      try {
+        const { getIO } = require("../../config/socket");
+        const io = getIO();
+        if (io) {
+          io.to(`game:${draw.gameId}`).emit("draw:void", {
+            drawId: draw.id,
+            gameId: draw.gameId,
+            voidReason: draw.voidReason,
+          });
+        }
+        const { broadcast } = require("../../utils/realtime");
+        broadcast("DRAW_VOID", {
+          drawId: draw.id,
+          gameId: draw.gameId,
+          voidReason: draw.voidReason,
+        });
+      } catch (socketErr) {
+        console.error("Error broadcasting void draw:", socketErr.message);
+      }
+
       return draw;
     } catch (err) {
       if (!t.finished) await t.rollback();
@@ -472,6 +497,21 @@ class DrawService {
       );
 
       await t.commit();
+
+      try {
+        const { getIO } = require("../../config/socket");
+        const io = getIO();
+        if (io) {
+          io.to(`game:${numericGameId}`).emit("draw:reset", {
+            gameId: numericGameId,
+          });
+        }
+        const { broadcast } = require("../../utils/realtime");
+        broadcast("DRAW_RESET", { gameId: numericGameId });
+      } catch (socketErr) {
+        console.error("Error broadcasting draw reset:", socketErr.message);
+      }
+
       return {
         message: "Game draw and win notifications reset successfully.",
         deletedNotifications: idsToDelete.length,

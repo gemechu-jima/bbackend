@@ -12,7 +12,21 @@ let wss = null;
 function initRealtime(httpServer) {
   if (wss) return wss;
 
-  wss = new WebSocketServer({ server: httpServer, path: '/ws' });
+  // Use noServer: true so ws only handles /ws upgrades and NEVER destroys Socket.IO upgrades (/socket.io)
+  wss = new WebSocketServer({ noServer: true });
+
+  httpServer.on('upgrade', (req, socket, head) => {
+    try {
+      const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
+      if (url.pathname !== '/ws') return;
+    } catch {
+      return;
+    }
+
+    wss.handleUpgrade(req, socket, head, (ws) => {
+      wss.emit('connection', ws, req);
+    });
+  });
 
   wss.on('connection', (ws, req) => {
     ws.isAlive = true;

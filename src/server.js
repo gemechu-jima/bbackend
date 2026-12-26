@@ -32,8 +32,6 @@ app.use(cors({
 
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
-  const httpServer = http.createServer(app);
-  initSocket(httpServer);
 
 // Serve uploaded payment screenshots statically
 app.use('/uploads', express.static(path.join(__dirname, '../uploads')));
@@ -112,6 +110,7 @@ async function startServer() {
     await sequelize.sync({ alter: process.env.DB_SYNC_ALTER === 'true' });
     console.log('✅ Sequelize models synchronized.');
 
+    initSocket(httpServer);
     initRealtime(httpServer);
     startExpiryCron();
     startKeepAlive();
