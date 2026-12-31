@@ -418,6 +418,131 @@ class NumberService {
 
     return formatNumberItem(gameNumber);
   }
+async assignNumbersToUsers({ userId, numberIds, gameId, minutes, adminId }) {
+  const t = await sequelize.transaction();
+  try {
+    const numericUserId = Number(userId);
+    const numericGameId = Number(gameId);
+    const numericAdminId = Number(adminId);
+    const uniqueNumberIds = [
+      ...new Set((Array.isArray(numberIds) ? numberIds : []).map(Number)),
+    ];
+
+    if (!numericUserId || !numericGameId || uniqueNumberIds.length === 0) {
+      const error = new Error(
+        'gameId, userId, and a non-empty numberIds array are required.'
+      );
+      error.status = 400;
+      throw error;
+    }
+
+    const game = await Game.findByPk(numericGameId, { transaction: t });
+    if (!game) {
+      const error = new Error('Game not found');
+      error.status = 404;
+      throw error;
+    }
+
+    if (game.status !== 'ACTIVE') {
+      const error = new Error(
+        `Game is not open for reservations (${game.status})`
+      );
+      error.status = 400;
+      throw error;
+    }
+
+    if (game.salesClosedAt) {
+      const error = new Error('Ticket sales are closed for this game');
+      error.status = 400;
+      throw error;
+    }
+  
+    // Enforce per-player ticket limit (RESERVED + CONFIRMED)
+    const maxAllowed = Number(game.maxNumbersPerPlayer);
+    const currentHeldCount = await GameNumber.count({
+      where: {
+        gameId: numericGameId,
+        userId: numericUserId,
+        status: { [Op.in]: ['RESERVED', 'CONFIRMED'] },
+      },
+      transaction: t,
+    });
+
+    if (currentHeldCount + uniqueNumberIds.length > maxAllowed) {
+      const error = new Error(
+        `Limit reached: player can hold at most ${maxAllowed} number(s) in this game (currently holding ${currentHeldCount}).`
+      );
+      error.status = 400;
+      throw error;
+    }
+
+    const gameNumbers = await GameNumber.findAll({
+      where: { id: { [Op.in]: uniqueNumberIds }, gameId: numericGameId },
+      transaction: t,
+      lock: t.LOCK.UPDATE,
+    });
+
+    if (gameNumbers.length !== uniqueNumberIds.length) {
+      const error = new Error('One or more lucky numbers not found in this game');
+      error.status = 404;
+      throw error;
+    }
+
+    const unavailable = gameNumbers.filter((n) => n.status !== 'AVAILABLE');
+    if (unavailable.length > 0) {
+      const error = new Error(
+        `Number(s) no longer available: ${unavailable
+          .map((n) => `#${n.number} (${n.status})`)
+          .join(', ')}`
+      );
+      error.status = 409;
+      throw error;
+    }
+
+    const holdMinutes =Number(minutes) || Number(game.reservationMinutes);
+    const now = new Date();
+    const expiresAt = new Date(now.getTime() + holdMinutes * 60 * 1000);
+
+    for (const gameNumber of gameNumbers) {
+      gameNumber.status = 'RESERVED';
+      gameNumber.userId = numericUserId;
+      gameNumber.reservedAt = now;
+      gameNumber.confirmedAt = null;
+      gameNumber.confirmedById = null;
+      gameNumber.expiresAt = expiresAt;
+      await gameNumber.save({ transaction: t });
+    }
+
+    await t.commit();
+
+    const assignedNumbers = gameNumbers.map((n) => n.number);
+    const notificationService = require('../notifications/notification.service');
+    await notificationService.notifyAdmins({
+      title: 'Numbers Reserved by Admin',
+      message: `Admin #${numericAdminId} reserved number(s) ${assignedNumbers
+        .map((n) => `#${n}`)
+        .join(', ')} for Player #${numericUserId}.`,
+      type: 'RESERVATION',
+      metadata: {
+        gameId: numericGameId,
+        numberIds: uniqueNumberIds,
+        userId: numericUserId,
+        adminId: numericAdminId,
+      },
+    });
+
+    return {
+      message: `Reserved ${assignedNumbers.map((n) => `#${n}`).join(', ')} for Player #${numericUserId}.`,
+      numbers: gameNumbers.map((n) => formatNumberItem(n, game.title)),
+    };
+  } catch (err) {
+    await t.rollback();
+    throw err;
+  }
+}
+
+
+
 }
 
 module.exports = new NumberService();

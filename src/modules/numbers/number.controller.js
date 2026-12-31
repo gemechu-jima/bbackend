@@ -128,6 +128,25 @@ class NumberController {
       next(err);
     }
   }
+  async assignNumbersToUsers(req, res, next) {
+  try {
+    const { userId, numberIds, gameId, minutes } = req.body;
+    const result = await numberService.assignNumbersToUsers({
+      userId,
+      numberIds,
+      gameId,
+      minutes,
+      adminId: req.user.id,
+    });
+    return res.status(200).json(result);
+  } catch (err) {
+    if (err.status) {
+      return res.status(err.status).json({ message: err.message });
+    }
+    return next(err);
+  }
+}
+
 }
 
 module.exports = new NumberController();
