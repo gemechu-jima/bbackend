@@ -6,6 +6,7 @@ const Game = require("../games/game.model");
 const AuditEvent = require("../audit/audit.model");
 const { sequelize } = require("../../config/database");
 const { detectPaymentProvider } = require("../../utils/paymentDetector");
+const { sendSms } = require("../../utils/smsService");
 
 function normalizeProvider(rawProvider, cleanRef) {
   const detected = detectPaymentProvider(cleanRef);
@@ -401,8 +402,12 @@ async uploadProof({
       );
 
       await t.commit();
-
-      // 9. Notify admins asynchronously after commit
+      // 9 sms notication admin 
+                await sendSms(
+            "+251930851744",
+            `new payment proof submitted please check and approvide this payment proof ${computedAmount},`,
+          );
+      // 10. Notify admins asynchronously after commit
       try {
         const notificationService = require("../notifications/notification.service");
         const numLabels = lockedNumbers.map((n) => `#${n.number}`).join(", ");
